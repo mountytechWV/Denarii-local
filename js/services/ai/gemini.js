@@ -454,7 +454,9 @@
             // Categorical enrichment — preserved because it is high-value for analysis
             if (t.setupType)            c.setup  = t.setupType;
             if (t.emotion)              c.emo    = t.emotion;
-            if (t.strategyScore != null) c.score = t.strategyScore;
+            // The stored grade only, not the full rule snapshot. No grade
+            // (null or 0 points) is left out.
+            if (t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) c.score = t.strategyScore.grade;
             // Option-specific fields
             if (t.optionType)           c.optType = t.optionType;
             if (t.strike != null)       c.strike  = t.strike;
@@ -481,7 +483,7 @@
                 'Active Filters: ' + JSON.stringify(payload.filters),
                 'Trades (' + payload.trades.length + ' records' + note +
                     (isCompact
-                        ? '; compact fields: sym=symbol, dir=direction, type=assetType, qty=quantity, entryP/exitP=prices, entryT/exitT=timestamps(UTC,truncated), holdSecs=hold duration, emo=emotion, setup=setupType'
+                        ? '; compact fields: sym=symbol, dir=direction, type=assetType, qty=quantity, entryP/exitP=prices, entryT/exitT=timestamps(UTC,truncated), holdSecs=hold duration, emo=emotion, setup=setupType, score=strategy rule grade'
                         : '') +
                     '):',
                 JSON.stringify(tradesForPrompt),

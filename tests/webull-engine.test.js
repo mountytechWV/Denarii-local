@@ -737,3 +737,137 @@ test('saveToIndexedDB returns { ok: true } after the local write and { ok: false
     env = base(); env._firstCloudSaveDone = false; env._cloudBackupJournal = async () => { throw new Error('offline'); };
     assert.deepEqual(await loadSaveToIndexedDB(env)(), { ok: true });
 });
+
+// ── CANCELLED orders with fills, fill clock skew ────────────────────
+
+test('CANCELLED order with fills closes its share: buy 4, sell 2 FILLED, sell 2 CANCELLED → one closed trade of 4', () => {
+    const buy = optFill({ side: 'BUY', positionIntent: 'BUY_TO_OPEN', filledQty: 4, filledPrice: 2.10 });
+    const s1 = optFill({ side: 'SELL', positionIntent: 'SELL_TO_CLOSE', filledQty: 2, filledPrice: 2.19 });
+    const s2 = optFill({ side: 'SELL', positionIntent: 'SELL_TO_CLOSE', status: 'CANCELLED', filledQty: 2, totalQty: 4, filledPrice: 1.97 });
+    const p = run([buy, s1, s2]);
+    assert.equal(p.skipped.length, 0);
+    assert.equal(p.create.length, 1);
+    const t = p.create[0];
+    assert.ok(t.exitTime);
+    assert.equal(t.quantity, 4);
+    near(t.pnl, (2.19 - 2.10) * 200 + (1.97 - 2.10) * 200);
+    assert.deepEqual(t.externalOrderIds, { [buy.orderId]: 4, [s1.orderId]: 2, [s2.orderId]: 2 });
+    assert.ok(p.checks.qtyBalanced);
+});
+
+test('CANCELLED order with filledQty 0 is still dropped', () => {
+    const buy = fill({ side: 'BUY', filledQty: 4 });
+    const cancelled = fill({ side: 'SELL', status: 'CANCELLED', filledQty: 0, totalQty: 4 });
+    const p = run([buy, cancelled]);
+    assert.equal(p.malformed, 1);
+    assert.equal(p.create.length, 1);
+    assert.equal(p.create[0].exitTime, null);
+    assert.equal(p.create[0].quantity, 4);
+    assert.deepEqual(Object.keys(p.create[0].externalOrderIds), [buy.orderId]);
+});
+
+test('applyBatch: a partly filled CANCELLED order is imported once, even when a later window returns it again', async () => {
+    const buy = fill({ orderId: 'C-BUY', side: 'BUY', filledQty: 4, filledPrice: 10, filledAt: day(3) });
+    const cancelled = fill({ orderId: 'C-SELL', side: 'SELL', status: 'CANCELLED', filledQty: 2, totalQty: 4, filledPrice: 12, filledAt: day(3, 5) });
+    const h = harness();
+    const r1 = await h.apply([buy, cancelled]);
+    assert.equal(r1.ok, true);
+    assert.equal(r1.skipped, 0);
+    // One open trade: 2 of 4 still held, the cancelled order's 2 closed in it
+    assert.equal(h.jd.trades.length, 1);
+    const t = h.jd.trades[0];
+    assert.equal(t.quantity, 2);
+    assert.ok(!t.exitTime);
+    assert.deepEqual(t.externalOrderIds, { 'C-BUY': 4, 'C-SELL': 2 });
+    const snap = JSON.stringify(h.jd);
+
+    // Overlapping window: the same cancelled order comes back
+    const r2 = await h.apply([buy, cancelled]);
+    assert.equal(r2.ok, true);
+    assert.equal(r2.created + r2.updated, 0);
+    assert.equal(h.jd.trades.length, 1);
+    assert.equal(JSON.stringify(h.jd), snap);
+});
+
+// Made-up option fills. Webull reports buy3 as filled 0.6 s after sell3a,
+// which was placed after it.
+function skewFixture() {
+    const leg = { symbol: 'ZZZ', optionType: 'CALL', strike: 50, expiry: '2026-07-01', multiplier: 100, quantity: 1 };
+    const f = (orderId, positionIntent, filledQty, filledPrice, fees, placedAt, filledAt) => fill({
+        orderId, symbol: 'ZZZ', side: positionIntent.startsWith('BUY') ? 'BUY' : 'SELL', positionIntent,
+        instrumentType: 'OPTION', filledQty, filledPrice, fees, placedAt, filledAt, legs: [Object.assign({}, leg)],
+    });
+    return {
+        buy1: f('SK-B1', 'BUY_TO_OPEN', 4, 1.50, 0.18, '2026-07-01T14:10:00.100Z', '2026-07-01T14:10:00.300Z'),
+        sell1: f('SK-S1', 'SELL_TO_CLOSE', 4, 1.45, 0.20, '2026-07-01T14:11:00.100Z', '2026-07-01T14:11:00.250Z'),
+        buy2: f('SK-B2', 'BUY_TO_OPEN', 4, 1.30, 0.18, '2026-07-01T14:15:00.100Z', '2026-07-01T14:15:00.400Z'),
+        sell2: f('SK-S2', 'SELL_TO_CLOSE', 4, 1.10, 0.20, '2026-07-01T14:16:00.100Z', '2026-07-01T14:16:00.200Z'),
+        buy3: f('SK-B3', 'BUY_TO_OPEN', 4, 1.60, 0.18, '2026-07-01T14:20:00.000Z', '2026-07-01T14:22:01.800Z'),
+        sell3a: f('SK-S3A', 'SELL_TO_CLOSE', 2, 1.70, 0.10, '2026-07-01T14:22:00.900Z', '2026-07-01T14:22:01.200Z'),
+        sell3b: f('SK-S3B', 'SELL_TO_CLOSE', 2, 1.40, 0.10, '2026-07-01T14:22:06.000Z', '2026-07-01T14:22:06.300Z'),
+    };
+}
+
+test('a close reported just before the open it closes still closes it (3 trades, nothing skipped)', () => {
+    const x = skewFixture();
+    const p = run(Object.values(x));
+    assert.deepEqual(p.skipped, []);
+    assert.equal(p.create.length, 3);
+    assert.equal(openTrades(p).length, 0);
+    const third = p.create.find(t => t.externalOrderIds['SK-B3']);
+    assert.equal(third.quantity, 4);
+    near(Math.round(third.pnl * 100) / 100, -20.38);
+    assert.deepEqual(third.externalOrderIds, { 'SK-B3': 4, 'SK-S3A': 2, 'SK-S3B': 2 });
+    assert.ok(third.holdSeconds >= 0);
+    assert.ok(third.fills.every(s => s.quantity === 2));
+    assert.ok(p.checks.qtyBalanced);
+});
+
+test('an open trade saved by the old engine closes on resync, no create, no duplicate ids', () => {
+    const x = skewFixture();
+    const c = { journalId: J, webullAccountId: 'A1', finalize, nextId: () => 900001 };
+    // What the old engine saved: two closed round trips, and the third trade
+    // open at 2 (SK-S3A skipped as an orphan, SK-S3B closed as a partial).
+    const prior = engine.buildPreview([x.buy1, x.sell1, x.buy2, x.sell2], [], c).create;
+    const open = engine.buildPreview([x.buy3, x.sell3b], [], c).create[0];
+    assert.equal(open.quantity, 2);
+    assert.equal(open.entryTime, '2026-07-01T14:22:01.800Z');
+    const saved = [...prior, open].map(reload);
+
+    const p = engine.buildPreview(Object.values(x), saved, c);
+    assert.deepEqual(p.skipped, []);
+    assert.equal(p.alreadyImported, 6);
+    assert.equal(p.create.length, 0);
+    assert.equal(p.update.length, 1);
+    const after = p.update[0].after;
+    assert.equal(after.id, '900001');
+    assert.equal(after.quantity, 4);
+    assert.equal(after.exitTime, '2026-07-01T14:22:06.300Z');
+    assert.ok(after.holdSeconds >= 0);
+    near(Math.round(after.pnl * 100) / 100, -20.38);
+    assert.deepEqual(after.externalOrderIds, { 'SK-B3': 4, 'SK-S3B': 2, 'SK-S3A': 2 });
+    assert.equal(p.openAtEnd.length, 0);
+    assert.ok(p.checks.qtyBalanced);
+});
+
+test('a close with no open position and no earlier-placed open is still skipped as opened before start date', () => {
+    const sell = optFill({ positionIntent: 'SELL_TO_CLOSE', filledQty: 2, placedAt: at(0) });
+    const p = run([sell]);
+    assert.equal(p.skipped.length, 1);
+    assert.equal(p.skipped[0].reason, 'skipped: opened before start date');
+    assert.equal(p.create.length, 0);
+});
+
+test('a close followed within 5 s by a new open placed after the close is not reordered', () => {
+    const t = Date.UTC(2026, 6, 1, 15, 0, 0);
+    const iso = (ms) => new Date(t + ms).toISOString();
+    const sell = optFill({ positionIntent: 'SELL_TO_CLOSE', filledQty: 2, placedAt: iso(0), filledAt: iso(100) });
+    const buy = optFill({ positionIntent: 'BUY_TO_OPEN', filledQty: 2, placedAt: iso(500), filledAt: iso(900) });
+    assert.deepEqual(engine.dedupeFills([buy, sell]).fills.map(f => f.orderId), [sell.orderId, buy.orderId]);
+    const p = run([sell, buy]);
+    assert.equal(p.skipped.length, 1);
+    assert.equal(p.skipped[0].orderId, sell.orderId);
+    assert.equal(p.skipped[0].reason, 'skipped: opened before start date');
+    assert.equal(openTrades(p).length, 1);
+    assert.equal(openTrades(p)[0].quantity, 2);
+});

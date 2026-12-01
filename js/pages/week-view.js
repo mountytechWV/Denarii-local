@@ -266,10 +266,10 @@
             html += '<div class="wv-metrics">';
             html += '<div class="wv-metric"><span class="wv-metric-label">Trades</span><span class="wv-metric-value">' + m.totalTrades + '</span></div>';
             html += '<div class="wv-metric"><span class="wv-metric-label">Win Rate</span><span class="wv-metric-value">' + m.winRate + '%</span></div>';
-            html += '<div class="wv-metric"><span class="wv-metric-label">Winners</span><span class="wv-metric-value wv-positive">' + m.winners + '</span></div>';
+            html += '<div class="wv-metric"><span class="wv-metric-label">Wins</span><span class="wv-metric-value wv-positive">' + m.winners + '</span></div>';
             html += '<div class="wv-metric"><span class="wv-metric-label">Gross P&L</span><span class="wv-metric-value">' + fmtPnl(m.grossWins - m.grossLosses) + '</span></div>';
             html += '<div class="wv-metric"><span class="wv-metric-label">Profit Factor</span><span class="wv-metric-value">' + m.profitFactor + '</span></div>';
-            html += '<div class="wv-metric"><span class="wv-metric-label">Losers</span><span class="wv-metric-value wv-negative">' + m.losers + '</span></div>';
+            html += '<div class="wv-metric"><span class="wv-metric-label">Losses</span><span class="wv-metric-value wv-negative">' + m.losers + '</span></div>';
             html += '</div>';
             html += '</div>';
 

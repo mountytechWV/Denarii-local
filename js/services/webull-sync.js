@@ -18,9 +18,17 @@
 (function (root) {
     'use strict';
 
-    const KEEP_STATUSES = ['FILLED', 'PARTIAL_FILLED'];
+    // Same list as the main-process fetch: a CANCELLED order can carry fills
+    // from before the cancel. filledQty (not the order's total) is what
+    // applies, and dedupeFills already drops orders with filledQty 0.
+    const KEEP_STATUSES = ['FILLED', 'PARTIAL_FILLED', 'CANCELLED'];
     const EPS = 1e-9;
     const ORPHAN = 'skipped: opened before start date';
+    // Webull can report an open's filledAt up to a second after a close that
+    // was placed after it (e.g. buy filled 10:00:01.800; sell placed
+    // 10:00:00.900, filled 10:00:01.200). Within this window, placement order
+    // wins and a close may predate its position's entryTime.
+    const FILL_CLOCK_SKEW_MS = 5000;
 
     // Rounding applied before save: money (pnl, grossPnl, fees) to cents,
     // prices to 4 decimals so seeded average entries don't skew later P&L.
@@ -50,6 +58,15 @@
         }).format(new Date(ms));
     }
 
+    // Intent classes for the dedupeFills reorder. A plain equity BUY counts
+    // as an open (it may be a cover; then there is no close before it).
+    function isCloseFill(f) {
+        return f.positionIntent ? /_TO_CLOSE$/.test(f.positionIntent) : f.side === 'SELL';
+    }
+    function isOpenFill(f) {
+        return f.positionIntent ? /_TO_OPEN$/.test(f.positionIntent) : (f.side === 'BUY' || f.side === 'SHORT');
+    }
+
     // One fill per orderId. Overlapping sync windows can return the same
     // order twice; keep the copy with the larger filledQty (a partial fill
     // that grew). Output is sorted by filledAt, then placedAt, then orderId.
@@ -70,6 +87,22 @@
             (timeMs(a.filledAt) - timeMs(b.filledAt)) ||
             ((timeMs(a.placedAt) || 0) - (timeMs(b.placedAt) || 0)) ||
             (a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0));
+        // A close reported just before an open on the same instrument that
+        // was placed before it: the open filled first, so move it ahead.
+        for (let i = 0; i < out.length; i++) {
+            const c = out[i];
+            if (!isCloseFill(c)) continue;
+            const key = instrumentKey(c).key;
+            if (!key) continue;
+            for (let j = i + 1; j < out.length && timeMs(out[j].filledAt) - timeMs(c.filledAt) <= FILL_CLOCK_SKEW_MS; j++) {
+                const o = out[j];
+                if (isOpenFill(o) && instrumentKey(o).key === key && timeMs(o.placedAt) < timeMs(c.placedAt)) {
+                    out.splice(j, 1);
+                    out.splice(i, 0, o);
+                    break;
+                }
+            }
+        }
         return { fills: out, duplicatesDropped, malformed };
     }
 
@@ -350,8 +383,9 @@
                 continue;
             }
             // close / cover. A close dated before the position opened can't
-            // belong to it (e.g. a re-read overlap fill vs. a seeded position).
-            if (!pos || pos.side !== side || timeMs(f.filledAt) < timeMs(pos.openedAt)) {
+            // belong to it (e.g. a re-read overlap fill vs. a seeded position),
+            // allowing for Webull's fill clock skew.
+            if (!pos || pos.side !== side || timeMs(f.filledAt) < timeMs(pos.openedAt) - FILL_CLOCK_SKEW_MS) {
                 skip(f, q, pos && pos.side !== side ? 'skipped: opposite position open' : ORPHAN, inst.key);
                 continue;
             }

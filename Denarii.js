@@ -1446,7 +1446,7 @@
                     <div class="se-rule-primary">
                         <input type="text" placeholder="E.g., Stock gapped up >5% with volume"
                                value="${(rule.text || '').replace(/"/g, '&quot;')}"
-                               onchange="updateRuleText(${gid},${rid},this.value)">
+                               oninput="updateRuleText(${gid},${rid},this.value)">
                     </div>
                     <div class="se-rule-secondary">
                         <span class="se-rule-ctrl">
@@ -1456,8 +1456,8 @@
                         <span class="se-rule-ctrl">
                             <select onchange="updateRuleShowWhen(${gid},${rid},this.value)">
                                 <option value="always" ${rule.showWhen === 'always' ? 'selected' : ''}>Always</option>
-                                <option value="winner" ${rule.showWhen === 'winner' ? 'selected' : ''}>Winner</option>
-                                <option value="loser" ${rule.showWhen === 'loser' ? 'selected' : ''}>Loser</option>
+                                <option value="winner" ${rule.showWhen === 'winner' ? 'selected' : ''}>Win</option>
+                                <option value="loser" ${rule.showWhen === 'loser' ? 'selected' : ''}>Loss</option>
                                 <option value="breakeven" ${rule.showWhen === 'breakeven' ? 'selected' : ''}>Break Even</option>
                             </select>
                         </span>
@@ -1501,7 +1501,7 @@
                     if (isMandatory) inlineParts.push('<span class="se-pv-tag se-pv-tag-mandatory">Mandatory</span>');
                     if (stars > 0) inlineParts.push(`<span class="se-pv-stars">${'★'.repeat(isMandatory ? 6 : stars)}</span>`);
                     else inlineParts.push('<span class="se-pv-tag">Note</span>');
-                    const swLabels = { always: 'Always', winner: 'Winners', loser: 'Losers', breakeven: 'Break Even' };
+                    const swLabels = { always: 'Always', winner: 'Win', loser: 'Loss', breakeven: 'Break Even' };
                     inlineParts.push(`<span class="se-pv-tag se-pv-tag-showwhen">${swLabels[showWhen] || showWhen}</span>`);
 
                     return `<div class="se-pv-rule">

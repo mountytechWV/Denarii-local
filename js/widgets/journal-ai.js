@@ -127,7 +127,7 @@
         if (!trade) return null;
 
         var pnl = trade.pnl || 0;
-        var outcome = pnl > 0 ? 'Winner' : pnl < 0 ? 'Loser' : 'Break Even';
+        var outcome = pnl > 0 ? 'Win' : pnl < 0 ? 'Loss' : 'Break Even';
         var notes = stripHtml(trade.notes);
         var entryReason = (trade.entryReason || '').trim();
         var exitReason = (trade.exitReason || '').trim();
@@ -146,8 +146,10 @@
         ];
 
         if (trade.strategyScore) {
-            lines.push('Strategy Rule Score: ' + trade.strategyScore.actualScore + '/' +
-                trade.strategyScore.maxScore + ' (' + trade.strategyScore.grade + ')');
+            var sc = trade.strategyScore;
+            lines.push((sc.grade && sc.maxScore !== 0)
+                ? 'Strategy Rule Score: ' + sc.actualScore + '/' + sc.maxScore + ' (' + sc.grade + ')'
+                : 'Strategy Rule Score: no grade (no rules apply)');
         }
 
         if (entryReason) lines.push('Entry Reason: ' + truncate(entryReason, 200));
@@ -209,7 +211,10 @@
                         ' | P&L: $' + pnl.toFixed(2) +
                         ' | Setup: ' + setup;
                     if (grade) line += ' | Grade: ' + grade;
-                    if (t.strategyScore) {
+                    var _sc = t.strategyScore;
+                    if (_sc && !(_sc.grade && _sc.maxScore !== 0)) {
+                        line += ' | Rules: no grade';
+                    } else if (_sc) {
                         line += ' | Rules: ' + t.strategyScore.actualScore + '/' + t.strategyScore.maxScore;
                         if (!t.strategyScore.allMandatoryFollowed) line += ' (mandatory missed)';
                     }

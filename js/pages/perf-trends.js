@@ -548,10 +548,10 @@
                     return widgetHtml(id, 'Avg Net Trade P&L', kpiHtml(sign+fmt$(m.avgNetTrade), m.count+' trades', pnlColor(m.avgNetTrade)), sz, 'kpi-avg-net-trade');
                 },
                 'kpi-avg-win': function(id, trades, m, sz) {
-                    return widgetHtml(id, 'Avg Win', kpiHtml('+'+fmt$(m.avgWin), m.wins+' winners', m.wins > 0 ? 'snap-kpi-positive' : 'snap-kpi-neutral'), sz, 'kpi-avg-win');
+                    return widgetHtml(id, 'Avg Win', kpiHtml('+'+fmt$(m.avgWin), m.wins+' wins', m.wins > 0 ? 'snap-kpi-positive' : 'snap-kpi-neutral'), sz, 'kpi-avg-win');
                 },
                 'kpi-avg-loss': function(id, trades, m, sz) {
-                    return widgetHtml(id, 'Avg Loss', kpiHtml('-'+fmt$(m.avgLoss), m.losses+' losers', m.losses > 0 ? 'snap-kpi-negative' : 'snap-kpi-neutral'), sz, 'kpi-avg-loss');
+                    return widgetHtml(id, 'Avg Loss', kpiHtml('-'+fmt$(m.avgLoss), m.losses+' losses', m.losses > 0 ? 'snap-kpi-negative' : 'snap-kpi-neutral'), sz, 'kpi-avg-loss');
                 },
                 'kpi-logged-days': function(id, trades, m, sz) {
                     return widgetHtml(id, 'Logged Days', kpiHtml(String(m.loggedDays), m.count+' trades', 'snap-kpi-neutral'), sz, 'kpi-logged-days');

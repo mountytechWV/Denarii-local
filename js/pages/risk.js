@@ -255,7 +255,7 @@
                     if (!m.losers.length) return widgetHtml(id, 'Average Loss', '<div class="snap-empty">No losing trades.</div>', sz);
                     return widgetHtml(id, 'Average Loss', kpiHtml(
                         fmt$(m.avgLoss),
-                        'across ' + m.losers.length + ' loser' + (m.losers.length !== 1 ? 's' : ''),
+                        'across ' + m.losers.length + (m.losers.length !== 1 ? ' losses' : ' loss'),
                         'snap-kpi-negative'), sz);
                 },
 

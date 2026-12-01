@@ -199,10 +199,10 @@
             html += '<div class="dv-metrics">';
             html += '<div class="dv-metric"><span class="dv-metric-label">Trades</span><span class="dv-metric-value">' + m.totalTrades + '</span></div>';
             html += '<div class="dv-metric"><span class="dv-metric-label">Win Rate</span><span class="dv-metric-value">' + m.winRate + '%</span></div>';
-            html += '<div class="dv-metric"><span class="dv-metric-label">Winners</span><span class="dv-metric-value dv-positive">' + m.winners + '</span></div>';
+            html += '<div class="dv-metric"><span class="dv-metric-label">Wins</span><span class="dv-metric-value dv-positive">' + m.winners + '</span></div>';
             html += '<div class="dv-metric"><span class="dv-metric-label">Gross P&L</span><span class="dv-metric-value">' + fmtPnl(m.grossWins - m.grossLosses) + '</span></div>';
             html += '<div class="dv-metric"><span class="dv-metric-label">Profit Factor</span><span class="dv-metric-value">' + m.profitFactor + '</span></div>';
-            html += '<div class="dv-metric"><span class="dv-metric-label">Losers</span><span class="dv-metric-value dv-negative">' + m.losers + '</span></div>';
+            html += '<div class="dv-metric"><span class="dv-metric-label">Losses</span><span class="dv-metric-value dv-negative">' + m.losers + '</span></div>';
             html += '</div>';
 
             html += '</div>'; // .dv-card-body
