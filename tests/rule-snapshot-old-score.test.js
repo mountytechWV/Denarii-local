@@ -29,7 +29,9 @@ const inert = new Proxy(function () {}, {
 });
 
 const APP_FNS = ['calculateStrategyScore', '_strategyScorePrevRules', '_effectiveStars',
-    'calculateGradeWithMandatory', 'renderGroupedChecklist', '_ruleChecklistView', 'getStarDisplay', 'escapeHtml'];
+    'calculateGradeWithMandatory', 'renderGroupedChecklist', '_ruleChecklistView', 'getStarDisplay', 'escapeHtml',
+    '_noStrategyGradeHtml', '_strategyVersions', '_strategyPinnedVersion', '_strategyRulesFor', '_rulesChanged',
+    '_strategyVersionLabel', '_strategyVersionLabelHtml'];
 const JNL_FNS = ['_jnlLoadStrategyRules', '_jnlMarkRuleAnswered', '_jnlUpdateRuleScore', '_jnlRuleScore'];
 
 // A rules list whose innerHTML becomes checkbox elements, like the browser.

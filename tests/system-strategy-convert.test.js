@@ -216,7 +216,9 @@ test('editor: System strategies open for editing with a note, no read-only alert
 // ── Seeding and backfill ────────────────────────────────────────────────────
 
 const SEED_FNS = ['ensureDemoStrategiesExist', 'getDemoStrategySeedList', 'getCanonicalStrategies',
-    'saveCanonicalStrategies', 'normalizeStrategyName', 'backfillStrategiesFromExistingTrades'];
+    'saveCanonicalStrategies', 'normalizeStrategyName', 'backfillStrategiesFromExistingTrades',
+    '_rulesChanged', '_tradeOnStrategy', '_strategyUsedTrades', '_strategyUsedTradeCount', '_pushStrategyVersion', '_strategyVersions',
+    '_strategyPinnedVersion', '_strategyRulesFor'];
 const seedBox = journalData => sandbox(SEED_FNS.map(n => extractFunction(APP, n)).join('\n'), SEED_FNS,
     { journalData, currentUsername: 'test4', console: { log: () => {} } });
 const names = box => box.g.journalData.strategies.map(s => s.name);
@@ -301,6 +303,102 @@ test('the rule patch updates an old System strategy but never a converted one', 
     assert.ok(old.groups.length > 0, 'System strategy patched');
     assert.equal(old.ruleVersion, seed('Support Bounce').ruleVersion);
     assert.deepEqual(clone([conv, conv2]), before, 'converted strategies untouched');
+});
+
+// ── Seed rule updates (strategy versioning) ─────────────────────────────────
+
+// A System strategy as an older bundle left it: one rule, seed revision 0.
+const OLD_GROUPS = [{ id: 1, name: 'Old', rules: [{ id: 901, text: 'Old rule', stars: 2, isMandatory: true }] }];
+const oldSystem = name => Object.assign(seed(name), { ruleVersion: 0, groups: clone(OLD_GROUPS), created: '2026-01-01T00:00:00.000Z' });
+const usedTrade = s => ({ id: 't1', setupType: s.name, strategyScore: { strategyId: s.id,
+    rules: [{ id: 901, text: 'Old rule', stars: 2, followed: true, answered: true }] } });
+
+test('seed update on a used System strategy: V1 = old rules, V2 = seed rules, old trades keep theirs', () => {
+    const s = oldSystem('Support Bounce');
+    const trade = usedTrade(s);
+    const tradeBefore = clone(trade);
+    const box = seedBox({ strategies: [s], trades: [trade] });
+    assert.equal(box.fns.ensureDemoStrategiesExist(), true);
+    const want = seed('Support Bounce').groups;
+    assert.deepEqual(s.groups, want, 'top-level groups are the seed rules');
+    assert.equal(s.ruleVersion, seed('Support Bounce').ruleVersion);
+    assert.equal(s.currentVersion, 2);
+    assert.deepEqual(s.versions.map(v => v.v), [1, 2]);
+    assert.deepEqual(s.versions[0].groups, OLD_GROUPS);
+    assert.equal(s.versions[0].created, '2026-01-01T00:00:00.000Z');
+    assert.deepEqual(s.versions[1].groups, want);
+    assert.deepEqual(box.fns._strategyRulesFor(s, trade.strategyScore), OLD_GROUPS, 'past trade scored on its rules');
+    assert.deepEqual(box.fns._strategyRulesFor(s, null), want, 'new trade gets the seed rules');
+    assert.deepEqual(trade, tradeBefore, 'trade data untouched');
+});
+
+test('seed update on a used System strategy that already has versions appends the next one', () => {
+    const s = Object.assign(oldSystem('Support Bounce'), { currentVersion: 1,
+        versions: [{ v: 0, reconstructed: true, groups: [] }, { v: 1, groups: clone(OLD_GROUPS) }] });
+    const box = seedBox({ strategies: [s], trades: [usedTrade(s)] });
+    box.fns.ensureDemoStrategiesExist();
+    assert.deepEqual(s.versions.map(v => v.v), [0, 1, 2]);
+    assert.equal(s.currentVersion, 2);
+});
+
+test('seed update on an unused System strategy: rules replaced in place, no version', () => {
+    const s = oldSystem('Support Bounce');
+    const other = { id: 't9', setupType: 'Breakout', strategyScore: { strategyId: 'someone-else' } };
+    const box = seedBox({ strategies: [s], trades: [other] });
+    assert.equal(box.fns.ensureDemoStrategiesExist(), true);
+    assert.deepEqual(s.groups, seed('Support Bounce').groups);
+    assert.equal(s.ruleVersion, seed('Support Bounce').ruleVersion);
+    assert.equal('versions' in s, false);
+    assert.equal('currentVersion' in s, false);
+});
+
+test('seed update on a System strategy whose only trades were taken off it: rules replaced in place, no version', () => {
+    const s = oldSystem('Support Bounce');
+    const unassigned = Object.assign(usedTrade(s), { setupType: '' });
+    const before = clone(unassigned);
+    const box = seedBox({ strategies: [s], trades: [unassigned] });
+    assert.equal(box.fns._strategyUsedTradeCount(s), 0);
+    assert.equal(box.fns.ensureDemoStrategiesExist(), true);
+    assert.deepEqual(s.groups, seed('Support Bounce').groups);
+    assert.equal('versions' in s, false);
+    assert.equal('currentVersion' in s, false);
+    assert.deepEqual(unassigned, before, 'its old score is kept');
+});
+
+test('seed revision bump with the same rules on a used System strategy: no version', () => {
+    const s = Object.assign(seed('Support Bounce'), { ruleVersion: 0 });
+    const box = seedBox({ strategies: [s], trades: [usedTrade(s)] });
+    assert.equal(box.fns.ensureDemoStrategiesExist(), true);
+    assert.equal(s.ruleVersion, seed('Support Bounce').ruleVersion);
+    assert.equal('versions' in s, false);
+});
+
+test('empty rules on a used System strategy are repaired in place, not versioned', () => {
+    const s = Object.assign(seed('Support Bounce'), { groups: [] });
+    const box = seedBox({ strategies: [s], trades: [usedTrade(s)] });
+    box.fns.ensureDemoStrategiesExist();
+    assert.deepEqual(s.groups, seed('Support Bounce').groups);
+    assert.equal('versions' in s, false);
+});
+
+test('seed update never touches a converted strategy, even one trades use', () => {
+    const conv = Object.assign(oldSystem('Support Bounce'), { isDemoSeed: false, convertedFromSystem: true, createdBy: 'test4' });
+    const conv2 = Object.assign(oldSystem('Breakout'), { convertedFromSystem: true });
+    const before = clone([conv, conv2]);
+    const box = seedBox({ strategies: [conv, conv2], trades: [usedTrade(conv), usedTrade(conv2)],
+        _convertedSystemStrategyKeys: ['support bounce', 'breakout'] });
+    box.fns.ensureDemoStrategiesExist();
+    assert.deepEqual(clone([conv, conv2]), before);
+});
+
+test('running the seed twice pushes one version only', () => {
+    const s = oldSystem('Support Bounce');
+    const box = seedBox({ strategies: [s], trades: [usedTrade(s)] });
+    box.fns.ensureDemoStrategiesExist();
+    const after = clone(s);
+    assert.equal(box.fns.ensureDemoStrategiesExist(), false, 'second run changes nothing');
+    assert.deepEqual(clone(s), after);
+    assert.equal(s.versions.length, 2);
 });
 
 test('backfill matches names case-insensitively', () => {

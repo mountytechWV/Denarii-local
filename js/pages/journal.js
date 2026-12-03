@@ -383,7 +383,8 @@
         }
 
         if (_jnlSelectedStrategy && !stayOpen) {
-            trade.strategyScore = _jnlRuleScore(trade.pnl);
+            var _prevScore = trade.strategyScore;
+            trade.strategyScore = _stampStrategyVersion(_jnlRuleScore(trade.pnl), _jnlSelectedStrategy, _prevScore);
         }
 
         trade.tradeGrade = document.getElementById('jnl-trade-grade').value;
@@ -2132,8 +2133,9 @@
         _jnlPrevScore = saved ? existingScore : null;
         _jnlFollowedRules = saved ? (existingScore.followedRules || []) : [];
 
-        document.getElementById('jnl-rules-list').innerHTML =
-            renderGroupedChecklist(strategy, outcome, _jnlFollowedRules, 'jnl-rule-', '_jnlUpdateRuleScore', saved);
+        // Only the rules of the version the trade is pinned to (a new answer: the current one)
+        document.getElementById('jnl-rules-list').innerHTML = _strategyVersionLabelHtml(strategy, _jnlPrevScore) +
+            renderGroupedChecklist(_strategyRulesFor(strategy, _jnlPrevScore), outcome, _jnlFollowedRules, 'jnl-rule-', '_jnlUpdateRuleScore', saved);
 
         if (checklist) checklist.style.display = 'block';
         _jnlUpdateRuleScore();
@@ -2153,7 +2155,7 @@
         var trade = journalData.trades.find(function(t) { return t.id === window._jnlSelectedTradeId; });
         var tradePnL = trade ? trade.pnl : 0;
         var outcome = tradePnL > 0 ? 'winner' : tradePnL < 0 ? 'loser' : 'breakeven';
-        var allRules = _jnlSelectedStrategy.groups.flatMap(function(g) { return g.rules; });
+        var allRules = _strategyRulesFor(_jnlSelectedStrategy, _jnlPrevScore).flatMap(function(g) { return g.rules || []; });
         var shown = allRules.filter(function(r) { return r.showWhen === 'always' || r.showWhen === outcome; });
 
         _jnlFollowedRules = [];

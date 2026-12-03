@@ -3502,6 +3502,39 @@ main.workspace > .workspace-topbar::before {
 }
 #broker-account-form { margin-top: var(--ds-space-5); }
 .modal-buttons { flex-wrap: wrap; }
+/* Save Strategy: new version or new strategy. */
+.sv-choices { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.sv-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 12px 14px;
+    text-align: left;
+    font: inherit;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--ds-radius-md);
+    cursor: pointer;
+    transition: border-color var(--ds-dur-fast) var(--ds-ease), background var(--ds-dur-fast) var(--ds-ease);
+}
+.sv-choice:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.sv-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sv-choice-default { border-color: var(--primary); background: var(--accent-soft); }
+.sv-choice-default:hover { border-color: var(--primary); }
+.sv-choice-title { font-weight: var(--ds-weight-semibold); }
+.sv-choice-badge {
+    margin-left: 6px;
+    padding: 1px 6px;
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-semibold);
+    color: var(--primary);
+    border: 1px solid var(--primary);
+    border-radius: var(--ds-radius-sm);
+}
+.sv-choice-desc { font-size: var(--ds-text-sm); color: var(--text-secondary); }
+.sv-error { margin: 6px 0 0; font-size: var(--ds-text-sm); color: var(--danger-text); }
 .modal-footer {
     margin-top: var(--ds-space-4);
     padding-top: var(--ds-space-4);

@@ -1065,6 +1065,7 @@
                     </div>
                 `;
             }).join('') || '<div class="rule-checklist-empty" style="font-size:13px;color:var(--text-secondary);">No rules apply to this trade</div>';
+            rulesList.innerHTML = _strategyVersionLabelHtml(strategy, null) + rulesList.innerHTML;
 
             document.getElementById('strategy-rules-checklist').style.display = 'block';
             updateRuleScore();
@@ -1145,9 +1146,9 @@
 
         // Calculate strategy score based on trade outcome (winner/loser/breakeven).
         // opts.answered: ids the user answered (omitted = every applicable rule).
-        // opts.prev: the trade's saved strategyScore. Only the strategy's rules
-        // that apply to the outcome are shown and scored, with their current
-        // stars and mandatory setting; its other saved answers (removed, or
+        // opts.prev: the trade's saved strategyScore. Only the rules of its
+        // pinned version that apply to the outcome are shown and scored, with
+        // their settings in that version; its other saved answers (removed, or
         // for another outcome) are kept as they were, never dropped, and not
         // counted. A score with nothing to score has grade null and maxScore 0.
         function calculateStrategyScore(strategy, followedRuleIds, tradePnL, opts) {
@@ -1157,10 +1158,10 @@
             const answered = opts.answered ? new Set(opts.answered.map(String)) : null;
             const applies = r => r.showWhen === 'always' || r.showWhen === tradeOutcome;
 
-            // One entry per applicable rule, then the saved entries not on screen
+            // One entry per applicable pinned rule, then the saved entries not on screen
             const shown = [];
             const onScreen = new Set();
-            strategy.groups.forEach(g => (g.rules || []).forEach(r => {
+            _strategyRulesFor(strategy, opts.prev).forEach(g => (g.rules || []).forEach(r => {
                 if (!applies(r)) return;
                 const id = String(r.id);
                 const isFollowed = followed.has(id);
@@ -1190,7 +1191,15 @@
             const percentage = maxScore > 0 ? (actualScore / maxScore * 100) : 0;
             const grade = maxScore > 0 ? calculateGradeWithMandatory(percentage, allMandatoryFollowed).letter : null;
 
-            return {
+            // A re-save keeps what the saved score has beyond these fields
+            // (strategyVersion, ...) while it stays on the same strategy.
+            const kept = {};
+            const prev = opts.prev;
+            if (prev && typeof prev === 'object' && String(prev.strategyId) === String(strategy.id)) {
+                Object.keys(prev).forEach(k => { kept[k] = prev[k]; });
+            }
+
+            return Object.assign(kept, {
                 strategyId: strategy.id,
                 strategyName: strategy.name,
                 followedRules: shown.filter(e => e.followed).map(e => e.id),
@@ -1200,23 +1209,242 @@
                 grade,
                 allMandatoryFollowed,
                 rules
-            };
+            });
         }
 
         // The saved answers of a score for this strategy. A score saved before
-        // snapshots has only followedRules: ids still in the strategy take the
-        // current rule, the others are kept as an unknown removed rule.
+        // snapshots has only followedRules: ids in its pinned version take that
+        // rule, the others are kept as an unknown removed rule.
         function _strategyScorePrevRules(strategy, prev) {
             if (!prev || String(prev.strategyId) !== String(strategy.id)) return [];
             if (Array.isArray(prev.rules)) return prev.rules;
             const current = {};
-            strategy.groups.forEach(g => (g.rules || []).forEach(r => { current[String(r.id)] = { rule: r, groupName: g.name || '' }; }));
+            _strategyRulesFor(strategy, prev).forEach(g => (g.rules || []).forEach(r => { current[String(r.id)] = { rule: r, groupName: g.name || '' }; }));
             return (prev.followedRules || []).map(id => {
                 const c = current[String(id)];
                 if (!c) return { id, text: 'Unknown (rule removed)', groupName: '', stars: null, isMandatory: false, showWhen: 'always', followed: true, answered: true };
                 return { id: c.rule.id, text: c.rule.text, groupName: c.groupName, stars: c.rule.stars, isMandatory: !!c.rule.isMandatory,
                     showWhen: c.rule.showWhen, followed: true, answered: true };
             });
+        }
+
+        // ── Strategy versions ───────────────────────────────────────────────────
+        // A strategy's rule versions. One without any has an implicit Version 1
+        // equal to its current groups, so a journal saved before versioning
+        // shows and grades exactly as it did.
+        function _strategyVersions(strategy) {
+            if (Array.isArray(strategy.versions) && strategy.versions.length) return strategy.versions;
+            return [{ v: 1, created: strategy.created, groups: strategy.groups }];
+        }
+
+        // The version a trade's score is pinned to: its strategyVersion, or
+        // Version 1 when it has none. A new answer (no score, or one saved for
+        // another strategy) and a version the strategy doesn't have take the
+        // current version, whose rules are the top-level groups.
+        function _strategyPinnedVersion(strategy, score) {
+            const versions = _strategyVersions(strategy);
+            const cur = strategy.currentVersion != null ? Number(strategy.currentVersion)
+                : Math.max(...versions.map(x => Number(x.v) || 0));
+            const current = Object.assign({ v: cur, created: strategy.updated || strategy.created },
+                versions.find(x => Number(x.v) === cur), { groups: strategy.groups || [] });
+            const other = score && score.strategyId != null && score.strategyId !== '' && String(score.strategyId) !== String(strategy.id);
+            if (!score || other) return current;
+            const want = score.strategyVersion != null ? Number(score.strategyVersion) : 1;
+            if (want === cur) return current;
+            const found = versions.find(x => Number(x.v) === want);
+            if (found) return found;
+            console.warn('[Strategy] "' + strategy.name + '" has no Version ' + score.strategyVersion + '; using the current rules.');
+            return current;
+        }
+
+        // The rule groups a trade's score is shown and scored against.
+        function _strategyRulesFor(strategy, score) {
+            return _strategyPinnedVersion(strategy, score).groups || [];
+        }
+
+        // "Version n · rules as of <date>" for a strategy with 2+ versions,
+        // plus " · Updated since" when the trade's version is behind; else ''.
+        function _strategyVersionLabel(strategy, score) {
+            if (_strategyVersions(strategy).length < 2) return '';
+            const pinned = _strategyPinnedVersion(strategy, score);
+            const cur = _strategyPinnedVersion(strategy, null).v;
+            const d = pinned.created ? new Date(pinned.created) : null;
+            const date = d && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+            return 'Version ' + pinned.v + (pinned.reconstructed ? ' (reconstructed)' : '') + (date ? ' · rules as of ' + date : '') +
+                (Number(pinned.v) < Number(cur) ? ' · Updated since' : '');
+        }
+
+        // Label markup for the top of a strategy's rules list ('' for one version).
+        function _strategyVersionLabelHtml(strategy, score) {
+            var label = _strategyVersionLabel(strategy, score);
+            return label ? '<div class="rule-version-label" style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">' + escapeHtml(label) + '</div>' : '';
+        }
+
+        // True when a rule was added or removed, or a rule's text, stars,
+        // mandatory or applies-to changed. Group names and rule order don't
+        // count. Both sides keep only the groups Save Strategy keeps (named,
+        // with a rule that has text), so a save that changes nothing is no change.
+        function _rulesChanged(oldGroups, newGroups) {
+            const byId = groups => {
+                const m = {};
+                (groups || []).filter(g => g && g.name && (g.rules || []).some(r => r.text))
+                    .forEach(g => g.rules.forEach(r => { m[String(r.id)] = r; }));
+                return m;
+            };
+            const a = byId(oldGroups), b = byId(newGroups);
+            const ids = Object.keys(a);
+            if (ids.length !== Object.keys(b).length) return true;
+            return ids.some(id => {
+                const x = a[id], y = b[id];
+                return !y || x.text !== y.text || x.stars !== y.stars ||
+                    !!x.isMandatory !== !!y.isMandatory || x.showWhen !== y.showWhen;
+            });
+        }
+
+        // Trades on this strategy (_tradeOnStrategy). Counts all loaded trades.
+        function _strategyUsedTradeCount(strategy) {
+            return _strategyUsedTrades(strategy).length;
+        }
+
+        // The trades _strategyUsedTradeCount counts.
+        function _strategyUsedTrades(strategy) {
+            return (journalData.trades || []).filter(t => _tradeOnStrategy(t, strategy));
+        }
+
+        // Adds the new rules as the next version. A strategy without versions
+        // first keeps its old rules as Version 1.
+        function _pushStrategyVersion(updated, existing) {
+            const copy = v => JSON.parse(JSON.stringify(v || []));
+            const versions = Array.isArray(existing.versions) && existing.versions.length
+                ? existing.versions.slice()
+                : [{ v: 1, created: existing.created, groups: copy(existing.groups) }];
+            const next = Math.max(...versions.map(x => Number(x.v) || 0)) + 1;
+            versions.push({ v: next, created: updated.updated || new Date().toISOString(), groups: copy(updated.groups) });
+            updated.versions = versions;
+            updated.currentVersion = next;
+            return updated;
+        }
+
+        // Why a new strategy can't take this name, or '' when it can. System
+        // names the seed would still add are taken too.
+        function _newStrategyNameProblem(name) {
+            const norm = normalizeStrategyName(name || '').toLowerCase();
+            if (!norm) return 'Please enter a strategy name.';
+            if (norm === DenariiFilters.NO_STRATEGY) return 'This name is reserved. Please choose a different name.';
+            const taken = (journalData.strategies || []).some(s => normalizeStrategyName(s.name).toLowerCase() === norm);
+            const released = journalData._convertedSystemStrategyKeys || [];
+            const seed = getDemoStrategySeedList().some(s => normalizeStrategyName(s.name).toLowerCase() === norm) && released.indexOf(norm) === -1;
+            if (taken || seed) return 'A strategy with this name already exists. Please choose a unique name.';
+            return '';
+        }
+
+        // Resolves { choice: 'version' }, { choice: 'strategy', name } or null
+        // on Cancel. Falls back to confirm() on a page without the modal.
+        function _strategyRuleSaveDialog(name, count, suggestedName) {
+            const trades = count + (count === 1 ? ' trade' : ' trades');
+            const title = name + ' is used on ' + trades;
+            const modal = document.getElementById('strategy-version-modal');
+            if (!modal) return Promise.resolve(confirm(title + '\n\nSave the new rules as a new version? Past trades keep their current rules and scores.') ? { choice: 'version' } : null);
+            const el = id => document.getElementById(id);
+            el('strategy-version-title').textContent = title;
+            el('strategy-version-keep').textContent = name + ' stays exactly as it is.';
+            const input = el('strategy-version-name');
+            const error = el('strategy-version-error');
+            const step = which => {
+                el('strategy-version-choices').style.display = which === 'choose' ? '' : 'none';
+                el('strategy-version-name-step').style.display = which === 'name' ? '' : 'none';
+                el('strategy-version-back').style.display = which !== 'choose' ? '' : 'none';
+                el('strategy-version-create').style.display = which === 'name' ? '' : 'none';
+            };
+            return new Promise(resolve => {
+                const finish = answer => {
+                    modal.removeEventListener('mousedown', outside);
+                    modal.removeEventListener('keydown', keys);
+                    closeModal('strategy-version-modal');
+                    resolve(answer);
+                };
+                const create = () => {
+                    const problem = _newStrategyNameProblem(input.value);
+                    error.textContent = problem;
+                    error.style.display = problem ? '' : 'none';
+                    if (!problem) finish({ choice: 'strategy', name: input.value.trim() });
+                };
+                const outside = e => { if (e.target === modal) finish(null); };
+                const keys = e => {
+                    if (e.key === 'Escape') finish(null);
+                    else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); create(); }
+                };
+                modal.addEventListener('mousedown', outside);
+                modal.addEventListener('keydown', keys);
+                el('strategy-version-cancel').onclick = () => finish(null);
+                el('strategy-version-as-version').onclick = () => finish({ choice: 'version' });
+                el('strategy-version-as-strategy').onclick = () => {
+                    step('name');
+                    input.value = suggestedName;
+                    error.style.display = 'none';
+                    input.focus();
+                    input.select();
+                };
+                el('strategy-version-back').onclick = () => { step('choose'); el('strategy-version-as-version').focus(); };
+                el('strategy-version-create').onclick = create;
+                step('choose');
+                openModal('strategy-version-modal');
+            });
+        }
+
+        // A new trade, or one moved to another strategy, is pinned to the
+        // strategy's current rules. One re-saved with the same strategy keeps
+        // what it had (nothing is added).
+        function _stampStrategyVersion(score, strategy, prev) {
+            if (!score || !strategy) return score;
+            const same = !!prev && (prev.strategyId != null && prev.strategyId !== ''
+                ? String(prev.strategyId) === String(strategy.id)
+                : !prev.strategyName || normalizeStrategyName(prev.strategyName).toLowerCase() === normalizeStrategyName(strategy.name).toLowerCase());
+            if (same) {
+                if (prev.strategyVersion != null) score.strategyVersion = prev.strategyVersion;
+            } else {
+                score.strategyVersion = strategy.currentVersion != null ? Number(strategy.currentVersion) : 1;
+            }
+            return score;
+        }
+
+        // "Save as a new strategy": the edited rules go to a new strategy (new
+        // group and rule ids, as Duplicate does) and the open one is not saved.
+        // Null, with nothing added, when the local save fails.
+        async function _saveRulesAsNewStrategy(form, name) {
+            const groups = JSON.parse(JSON.stringify(form.groups || []));
+            let idOffset = 0;
+            groups.forEach(group => {
+                group.id = Date.now() + (++idOffset);
+                (group.rules || []).forEach(rule => { rule.id = Date.now() + (++idOffset); });
+            });
+            const now = new Date().toISOString();
+            const strategy = {
+                id:          Date.now(),
+                name:        name,
+                description: form.description || '',
+                color:       form.color || '#3b82f6',
+                groups:      groups,
+                created:     now,
+                updated:     now,
+                createdBy:   currentUsername || 'User',
+                isFavorite:  true
+            };
+
+            DenariiFilters.forgetStrategyRename(name);
+            _clearDeletedStrategyName(name);
+            if (!journalData.strategies) journalData.strategies = [];
+            journalData.strategies.push(strategy);
+            const res = await saveToIndexedDB();
+            if (!res || res.ok !== true) {
+                journalData.strategies = journalData.strategies.filter(s => s !== strategy);
+                alert('The new strategy could not be saved. Nothing was changed.');
+                return null;
+            }
+            closeStrategyEditor();
+            updateStrategiesList();
+            updateStrategyDropdown();
+            return strategy;
         }
 
         function selectStrategyColor(color) {
@@ -1321,7 +1549,7 @@
         /**
          * Render strategy rules grouped by rule-group into a target element.
          * Shared by the Trade Journal (Reflection) checklists.
-         * @param {Object}   strategy      - strategy object with groups/rules
+         * @param {Object[]} groups        - the rule groups to show (_strategyRulesFor)
          * @param {string}   outcome       - 'winner' | 'loser' | 'breakeven'
          * @param {number[]} followedRules - array of followed rule IDs
          * @param {string}   idPrefix      - DOM id prefix ('edit-rule-', 'jnl-rule-')
@@ -1329,10 +1557,10 @@
          * @param {Object}   [saved]       - the trade's saved answers (_ruleChecklistView)
          * @returns {string} HTML string
          */
-        function renderGroupedChecklist(strategy, outcome, followedRules, idPrefix, onchangeFn, saved) {
+        function renderGroupedChecklist(groups, outcome, followedRules, idPrefix, onchangeFn, saved) {
             var html = '';
             var ticked = followedRules.map(String);
-            strategy.groups.forEach(function(group) {
+            (groups || []).forEach(function(group) {
                 var rules = (group.rules || []).filter(function(r) {
                     return r.showWhen === 'always' || r.showWhen === outcome;
                 });
@@ -1363,44 +1591,29 @@
                 html += '</div>';
             });
             if (!html) html = '<div class="rule-checklist-empty" style="font-size:13px;color:var(--text-secondary);">No rules apply to this trade</div>';
-            // Saved answers for removed rules: shown for reference, kept, not scored
-            if (saved && saved.retired.length) {
-                html += '<div class="rule-checklist-group rule-checklist-retired">';
-                html += '<div class="rule-checklist-group-header">Retired (not scored)</div>';
-                saved.retired.forEach(function(e) {
-                    html += '<div class="rule-checklist-item">' +
-                        '<input type="checkbox" disabled' + (e.followed ? ' checked' : '') + '>' +
-                        '<label>' + escapeHtml(e.text || '') +
-                            ' <em>(' + (!e.answered ? 'unanswered' : e.followed ? 'followed' : 'not followed') + ')</em>' +
-                        '</label></div>';
-                });
-                html += '</div>';
-            }
             return html;
         }
 
-        // What a trade's saved score says about each rule of its strategy:
-        // ids with no saved answer, saved wording that has since changed, and
-        // saved rules the strategy no longer has. Null when the score has no
-        // answers for this strategy (a new answer: every shown rule counts).
+        // What a trade's saved score says about each rule of its pinned
+        // version: ids with no saved answer and saved wording that has since
+        // changed. Saved rules outside that version are not shown (they stay
+        // saved on the trade). Null when the score has no answers for this
+        // strategy (a new answer: every shown rule counts).
         function _ruleChecklistView(strategy, score) {
             var prev = _strategyScorePrevRules(strategy, score);
             if (!score || String(score.strategyId) !== String(strategy.id)) return null;
             var saved = {};
             prev.forEach(function(e) { saved[String(e.id)] = e; });
-            var view = { unanswered: {}, oldText: {}, retired: [], answers: saved };
-            var current = {};
-            strategy.groups.forEach(function(g) {
+            var view = { unanswered: {}, oldText: {}, answers: saved };
+            _strategyRulesFor(strategy, score).forEach(function(g) {
                 (g.rules || []).forEach(function(r) {
                     var id = String(r.id);
-                    current[id] = true;
                     var e = saved[id];
                     // Only a snapshot knows which rules were asked
                     if (Array.isArray(score.rules) && (!e || !e.answered)) view.unanswered[id] = true;
                     if (e && e.answered && e.text && e.text !== r.text) view.oldText[id] = e.text;
                 });
             });
-            prev.forEach(function(e) { if (!current[String(e.id)]) view.retired.push(e); });
             return view;
         }
 
@@ -1590,7 +1803,6 @@
                     closeStrategyEditor();
                     return;
                 }
-                if (!confirm(_systemConvertQuestion(_strategyTradeCount(existingStrat.name), existingStrat.name !== rawName))) return;
             }
             const strategy = {
                 ...(existingStrat || {}),
@@ -1611,6 +1823,33 @@
                 strategy.createdBy = currentUsername || 'User';
             }
 
+            // Changed rules on a strategy trades use: save them as a new
+            // version, or as a new strategy that leaves this one untouched.
+            // A System conversion keeps its id, so its System rules become V1.
+            let pushedVersion = false;
+            if (existingStrat && _rulesChanged(existingStrat.groups, strategy.groups) === true) {
+                const used = _strategyUsedTradeCount(existingStrat);
+                if (used > 0) {
+                    let suggested = rawName !== existingStrat.name ? rawName : existingStrat.name + ' (Copy)';
+                    for (let n = 2; _newStrategyNameProblem(suggested); n++) suggested = existingStrat.name + ' (Copy ' + n + ')';
+                    const pick = await _strategyRuleSaveDialog(existingStrat.name, used, suggested);
+                    if (!pick) return;
+                    if (pick.choice === 'strategy') {
+                        await _saveRulesAsNewStrategy(strategy, pick.name);
+                        return;
+                    }
+                    _pushStrategyVersion(strategy, existingStrat);
+                    pushedVersion = true;
+                } else if (Array.isArray(existingStrat.versions) && existingStrat.versions.length) {
+                    // No trades use it: the current version takes the new rules.
+                    const cur = existingStrat.currentVersion != null ? Number(existingStrat.currentVersion) : 1;
+                    strategy.versions = existingStrat.versions.map(x => Number(x.v) === cur
+                        ? Object.assign({}, x, { groups: JSON.parse(JSON.stringify(strategy.groups)) }) : x);
+                }
+            }
+            // Asked after the choice: "Save as a new strategy" converts nothing.
+            if (converting && !confirm(_systemConvertQuestion(_strategyTradeCount(existingStrat.name), existingStrat.name !== rawName))) return;
+
             if (existingStrat && existingStrat.name !== rawName) {
                 await _renameStrategyFlow(existingStrat, strategy, systemName);
                 return;
@@ -1621,7 +1860,9 @@
             }
 
             if (!journalData.strategies) journalData.strategies = [];
-            
+            const _strategiesBefore = journalData.strategies.slice();
+            const _convertedKeysBefore = journalData._convertedSystemStrategyKeys;
+
             if (editingStrategyId) {
                 const index = journalData.strategies.findIndex(s => String(s.id) === String(editingStrategyId));
                 if (index !== -1) {
@@ -1633,14 +1874,23 @@
             } else {
                 journalData.strategies.push(strategy);
             }
-            
+
             const wasEdit = !!editingStrategyId;
             if (typeof _isCloudPrimarySave === 'function' && _isCloudPrimarySave()) {
                 var _csRes = await _saveStrategyToSupabase(strategy);
                 if (!_csRes.success) console.warn('[CloudSave] Strategy save failed, falling back to cache.');
             }
             if (converting && systemName) _noteConvertedSystemName(systemName);
-            await saveToIndexedDB();
+            const _saveRes = await saveToIndexedDB();
+            // A new version that didn't save is undone: the strategy keeps its
+            // earlier rules and the editor stays open with the edits.
+            if (pushedVersion && (!_saveRes || _saveRes.ok !== true)) {
+                journalData.strategies.splice(0, journalData.strategies.length, ..._strategiesBefore);
+                if (_convertedKeysBefore === undefined) delete journalData._convertedSystemStrategyKeys;
+                else journalData._convertedSystemStrategyKeys = _convertedKeysBefore;
+                alert('The new version could not be saved. The strategy keeps its earlier rules.');
+                return;
+            }
             closeStrategyEditor();
             updateStrategiesList();
             updateStrategyDropdown();
@@ -2314,15 +2564,27 @@
 
             // Patch existing System strategies whose rules are empty or older
             // than the bundled version. User-owned strategies are skipped.
+            // New rules on a strategy that trades use become its next version,
+            // so those trades keep the rules they were scored with.
             seedList.forEach(seed => {
                 const existing = canonical.find(s => String(s.id) === String(seed.id));
                 if (!existing || !existing.isDemoSeed || existing.convertedFromSystem) return;
                 var needsPatch = !existing.groups || existing.groups.length === 0 ||
                     (seed.ruleVersion && (!existing.ruleVersion || existing.ruleVersion < seed.ruleVersion));
                 if (needsPatch) {
-                    existing.groups = JSON.parse(JSON.stringify(seed.groups));
+                    const now = new Date().toISOString();
+                    const groups = JSON.parse(JSON.stringify(seed.groups));
+                    // Empty rules are a repair, not a version.
+                    const hadRules = (existing.groups || []).length > 0;
+                    if (hadRules && _rulesChanged(existing.groups, groups) && _strategyUsedTradeCount(existing) > 0) {
+                        const next = _pushStrategyVersion({ groups, updated: now }, existing);
+                        existing.versions = next.versions;
+                        existing.currentVersion = next.currentVersion;
+                        console.log('[Denarii] ensureSystemStrategies: added Version', next.currentVersion, 'for', seed.name);
+                    }
+                    existing.groups = groups;
                     existing.ruleVersion = seed.ruleVersion || 1;
-                    existing.updated = new Date().toISOString();
+                    existing.updated = now;
                     changed = true;
                     console.log('[Denarii] ensureSystemStrategies: updated rules for', seed.name, 'to v' + (seed.ruleVersion || 1));
                 }
@@ -3917,6 +4179,7 @@
                         .filter(function(r) { return r.showWhen === 'always'; }).map(function(r) { return r.id; }),
                     prev: _ntPrev ? _ntPrev.strategyScore : null
                 });
+                _stampStrategyVersion(strategyScore, selectedStrategyForTrade, _ntPrev ? _ntPrev.strategyScore : null);
             }
 
             // Multi-fill mode

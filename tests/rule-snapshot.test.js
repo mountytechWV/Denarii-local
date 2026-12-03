@@ -28,7 +28,8 @@ const inert = new Proxy(function () {}, {
 
 const APP_FNS = ['calculateStrategyScore', '_strategyScorePrevRules', '_effectiveStars',
     'calculateGradeWithMandatory', 'renderGroupedChecklist', '_ruleChecklistView', 'getStarDisplay', 'escapeHtml',
-    '_noStrategyGradeHtml'];
+    '_noStrategyGradeHtml', '_strategyVersions', '_strategyPinnedVersion', '_strategyRulesFor', '_rulesChanged',
+    '_strategyVersionLabel', '_strategyVersionLabelHtml'];
 const JNL_FNS = ['_jnlLoadStrategyRules', '_jnlMarkRuleAnswered', '_jnlUpdateRuleScore', '_jnlRuleScore'];
 
 // A rules list whose innerHTML becomes checkbox elements, like the browser.
@@ -135,7 +136,7 @@ test('a save stores a rule snapshot and keeps every existing score field', () =>
         ['answered', 'followed', 'groupName', 'id', 'isMandatory', 'showWhen', 'stars', 'text']);
 });
 
-test('a removed rule shows as Retired (not scored) and stays saved as it was, even after re-saving', () => {
+test('a saved rule outside the pinned version is not shown or scored, and stays saved as it was', () => {
     const s = strategy();
     const { fns } = sandbox({});
     const saved = fns.calculateStrategyScore(s, [1, 2, 3], 50);
@@ -145,9 +146,9 @@ test('a removed rule shows as Retired (not scored) and stays saved as it was, ev
     const j = journal(edited, trade);
     j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
     const html = j.doc.els['jnl-rules-list'].innerHTML;
-    assert.match(html, /Retired \(not scored\)/);
-    assert.match(html, /Volume/);
-    assert.match(html, /disabled checked/);
+    assert.doesNotMatch(html, /Retired/);
+    assert.doesNotMatch(html, /Volume/);
+    assert.doesNotMatch(html, /disabled/);
 
     const resaved = j.fns._jnlRuleScore(trade.pnl);
     assert.deepEqual(resaved.rules.find(e => e.id === 2), saved.rules.find(e => e.id === 2));
@@ -206,7 +207,7 @@ test('a new rule shows unanswered on an old trade and does not lower its grade',
     assert.equal(next.maxScore, saved.maxScore + 6);
 });
 
-test('a trade saved before snapshots keeps unknown followed ids as retired, unscored', () => {
+test('a trade saved before snapshots keeps unknown followed ids, unshown and unscored', () => {
     const s = strategy();
     // The pre-snapshot shape: no rules array, 99 no longer in the strategy.
     const legacy = { strategyId: s.id, strategyName: 'Breakout', followedRules: [1, 99],
@@ -217,7 +218,7 @@ test('a trade saved before snapshots keeps unknown followed ids as retired, unsc
     j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
     // Every current rule counts as answered, as before.
     assert.equal(j.cb(2).hasAttribute('data-unanswered'), false);
-    assert.match(j.doc.els['jnl-rules-list'].innerHTML, /Unknown \(rule removed\)/);
+    assert.doesNotMatch(j.doc.els['jnl-rules-list'].innerHTML, /Unknown \(rule removed\)/);
 
     const resaved = j.fns._jnlRuleScore(trade.pnl);
     assert.deepEqual(resaved.followedRules, [1]);
@@ -389,6 +390,7 @@ test('New Trade: no Always rules shows "—" and "No rules apply to this trade",
     ] }] });
     const scope = { document: doc, journalData: { strategies: [s] }, selectedStrategyForTrade: null, followedRules: [] };
     const code = ['loadStrategyRules', 'updateRuleScore', '_noStrategyGradeHtml', '_effectiveStars',
+        '_strategyVersionLabelHtml', '_strategyVersionLabel', '_strategyVersions', '_strategyPinnedVersion', 'escapeHtml',
         'calculateGradeWithMandatory', 'getStarDisplay'].map(n => extractFunction(APP, n)).join('\n');
     const fns = new Function('scope', 'with (scope) { return (function () {\n' + code +
         '\nreturn { loadStrategyRules };\n})(); }')(scope);
@@ -396,4 +398,184 @@ test('New Trade: no Always rules shows "—" and "No rules apply to this trade",
     assert.match(els['rules-list'].innerHTML, /No rules apply to this trade/);
     assert.match(els['strategy-score'].innerHTML, /—/);
     assert.doesNotMatch(els['strategy-score'].innerHTML, /grade-badge|F|%/);
+});
+
+// ── Port 9: strategy versions ───────────────────────────────────────────────
+
+test('_strategyVersions: implicit Version 1 from the current groups', () => {
+    const { fns } = sandbox({});
+    const s = strategy({ created: '2026-01-02T00:00:00.000Z' });
+    const vs = fns._strategyVersions(s);
+    assert.equal(vs.length, 1);
+    assert.equal(vs[0].v, 1);
+    assert.equal(vs[0].created, s.created);
+    assert.equal(vs[0].groups, s.groups);
+    assert.equal(fns._strategyVersions(Object.assign(strategy(), { versions: [] }))[0].v, 1);
+    const versions = [{ v: 1, created: 'a', groups: [] }, { v: 2, created: 'b', groups: s.groups }];
+    assert.equal(fns._strategyVersions(Object.assign(strategy(), { versions, currentVersion: 2 })), versions);
+});
+
+test('_strategyRulesFor: the score version, else Version 1; a new answer takes the current rules', () => {
+    const { fns } = sandbox({});
+    const v1 = [{ id: 1, name: 'Old', rules: [] }];
+    const v2 = strategy().groups;
+    const s = strategy({ versions: [{ v: 1, groups: v1 }, { v: 2, groups: clone(v2) }], currentVersion: 2, groups: v2 });
+    // The current version reads the top-level groups.
+    assert.equal(fns._strategyRulesFor(s, { strategyVersion: 2 }), v2);
+    assert.equal(fns._strategyRulesFor(s, { strategyVersion: '2' }), v2);
+    assert.equal(fns._strategyRulesFor(s, { strategyVersion: 1 }), v1);
+    assert.equal(fns._strategyRulesFor(s, { followedRules: [] }), v1);
+    assert.equal(fns._strategyRulesFor(s, null), v2);
+    assert.equal(fns._strategyRulesFor(s, { strategyId: 42, strategyVersion: 1 }), v2, 'saved for another strategy');
+    // No versions: Version 1 is the current groups.
+    const plain = strategy();
+    assert.equal(fns._strategyRulesFor(plain, {}), plain.groups);
+    const warn = console.warn;
+    console.warn = () => {};
+    try { assert.equal(fns._strategyRulesFor(plain, { strategyVersion: 3 }), plain.groups); }
+    finally { console.warn = warn; }
+});
+
+test('_rulesChanged: rule edits count, group and strategy details do not', () => {
+    const { fns } = sandbox({});
+    const g = strategy().groups;
+    const same = c => fns._rulesChanged(g, withRules(strategy(), c).groups);
+    assert.equal(same(() => {}), false);
+    assert.equal(same(x => { x[0].name = 'Setup'; }), false);
+    assert.equal(same(x => { x.reverse(); }), false);
+    assert.equal(same(x => { x[0].rules.reverse(); }), false);
+    assert.equal(same(x => { x[0].color = 'red'; x[0].description = 'd'; }), false);
+    assert.equal(same(x => { x[1].rules.push(x[0].rules.pop()); }), false);
+    assert.equal(same(x => { x[0].rules[0].text = 'Clean break up'; }), true);
+    assert.equal(same(x => { x[0].rules[0].stars = 4; }), true);
+    assert.equal(same(x => { x[0].rules[0].isMandatory = true; }), true);
+    assert.equal(same(x => { x[0].rules[0].showWhen = 'winner'; }), true);
+    assert.equal(same(x => { x[0].rules.pop(); }), true);
+    assert.equal(same(x => { x[0].rules.push({ id: 9, text: 'n', stars: 1, showWhen: 'always' }); }), true);
+    assert.equal(same(x => { x[0].rules[0].id = 9; }), true);
+    assert.equal(fns._rulesChanged(g, strategy({ name: 'X', color: 'blue' }).groups), false);
+    assert.equal(fns._rulesChanged([], []), false);
+    assert.equal(fns._rulesChanged(undefined, g), true);
+});
+
+// V1 has rules 1-3 (and loser-only 5); V2 drops 2 and adds 6.
+function versioned(over) {
+    const v1 = strategy().groups;
+    const v2 = withRules(strategy(), g => {
+        g[0].rules = g[0].rules.filter(r => r.id !== 2);
+        g[0].rules.push({ id: 6, text: 'Wait for retest', stars: 4, isMandatory: false, showWhen: 'always' });
+    }).groups;
+    return strategy(Object.assign({
+        versions: [{ v: 1, created: '2026-01-05T12:00:00.000Z', groups: v1 }, { v: 2, created: '2026-06-10T12:00:00.000Z', groups: clone(v2) }],
+        currentVersion: 2, groups: v2,
+    }, over));
+}
+
+test('a V1 trade shows and scores only V1 rules after V2; a new answer shows V2', () => {
+    const s = versioned();
+    const { fns } = sandbox({});
+    const v1Score = Object.assign(fns.calculateStrategyScore(strategy(), [1, 2, 3], 50), { strategyVersion: 1 });
+    const trade = { id: 't1', pnl: 50, setupType: 'Breakout', strategyScore: clone(v1Score) };
+    const before = clone(trade);
+
+    const j = journal(s, trade);
+    j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    const html = j.doc.els['jnl-rules-list'].innerHTML;
+    assert.match(html, /Volume/);
+    assert.doesNotMatch(html, /Wait for retest/);
+    assert.equal(j.cb(2).checked, true);
+    const next = j.fns._jnlRuleScore(trade.pnl);
+    assert.equal(next.maxScore, 3 + 2 + 6);
+    assert.deepEqual(next.followedRules, [1, 2, 3]);
+    assert.equal(next.strategyVersion, 1, 'a re-save keeps the pinned version');
+    assert.deepEqual(trade, before, 'opening the trade wrote nothing');
+
+    // A new answer (New Trade, or a trade just moved to this strategy): V2.
+    const fresh = fns.calculateStrategyScore(s, [1, 3, 6], 50);
+    assert.deepEqual(fresh.rules.map(e => e.id), [1, 3, 6]);
+    assert.equal(fresh.maxScore, 3 + 6 + 4);
+    const moved = { id: 't2', pnl: 50, setupType: 'Other', strategyScore: { strategyId: 42, strategyVersion: 1, followedRules: [] } };
+    const m = journal(s, moved);
+    m.fns._jnlLoadStrategyRules('Breakout');
+    assert.match(m.doc.els['jnl-rules-list'].innerHTML, /Wait for retest/);
+    assert.doesNotMatch(m.doc.els['jnl-rules-list'].innerHTML, /Volume/);
+});
+
+test('no strategyVersion is Version 1; a missing version is the current one, with a warning', () => {
+    const s = versioned();
+    const { fns } = sandbox({});
+    const base = { strategyId: s.id, followedRules: [1] };
+    assert.deepEqual(fns.calculateStrategyScore(s, [1], 50, { prev: base }).rules.map(e => e.id), [1, 2, 3]);
+    const warns = [];
+    const warn = console.warn;
+    console.warn = (...a) => warns.push(a.join(' '));
+    try {
+        const score = fns.calculateStrategyScore(s, [1], 50, { prev: Object.assign({}, base, { strategyVersion: 9 }) });
+        assert.deepEqual(score.rules.slice(0, 3).map(e => e.id), [1, 3, 6]);
+    } finally { console.warn = warn; }
+    assert.ok(warns.some(w => /Version 9/.test(w)));
+});
+
+test('version label: only with 2+ versions, "Updated since" only when behind', () => {
+    const { fns } = sandbox({});
+    const s = versioned();
+    assert.equal(fns._strategyVersionLabel(strategy(), null), '');
+    assert.equal(fns._strategyVersionLabelHtml(strategy(), { strategyId: 1700000000001 }), '');
+    assert.equal(fns._strategyVersionLabel(s, { strategyId: s.id }), 'Version 1 · rules as of Jan 5, 2026 · Updated since');
+    assert.equal(fns._strategyVersionLabel(s, { strategyId: s.id, strategyVersion: 2 }), 'Version 2 · rules as of Jun 10, 2026');
+    assert.equal(fns._strategyVersionLabel(s, null), 'Version 2 · rules as of Jun 10, 2026');
+    assert.match(fns._strategyVersionLabelHtml(s, null), /class="rule-version-label" style="[^"]*var\(--text-secondary\)/);
+
+    const trade = { id: 't1', pnl: 50, setupType: 'Breakout', strategyScore: { strategyId: s.id, followedRules: [1] } };
+    const j = journal(s, trade);
+    j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    assert.match(j.doc.els['jnl-rules-list'].innerHTML, /Version 1 · rules as of Jan 5, 2026 · Updated since/);
+    const one = journal(strategy(), trade);
+    one.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    assert.doesNotMatch(one.doc.els['jnl-rules-list'].innerHTML, /rule-version-label/);
+});
+
+test('no Retired section is rendered anywhere', () => {
+    assert.doesNotMatch(APP, /Retired<|Retired \(|rule-checklist-retired|\.retired\b/);
+    assert.doesNotMatch(JNL, /Retired<|\.retired\b/);
+});
+
+test('Reviews: violations use the pinned version', () => {
+    const RV = fs.readFileSync(path.join(__dirname, '..', 'js', 'pages', 'reviews.js'), 'utf8');
+    const { fns } = sandbox({});
+    const captured = {};
+    const s = versioned();
+    // Rule 3 is mandatory in both versions; 7 is a V2-only mandatory rule.
+    s.groups[0].rules.push({ id: 7, text: 'Size to plan', stars: 5, isMandatory: true, showWhen: 'always' });
+    const stubs = {
+        journalData: { strategies: [s] },
+        _rvSnap: { monthly: { layout: ['probe'], editMode: false } },
+        RV_SNAP_LIB: { monthly: [{ id: 'probe', render: ctx => { Object.assign(captured, ctx); return ''; } }] },
+        RV_SNAP_DEFAULT: { monthly: ['probe'] },
+        escH: v => String(v),
+        _strategyRulesFor: fns._strategyRulesFor,
+    };
+    const names = ['pad', 'todayISO', 'isoWeekNum', 'weekKey', 'sunWeekKey', 'defaultKey', 'periodRange',
+        'periodLabel', 'stepKey', '_tradePnl', '_tradeDay', 'buildSnapshot'];
+    const R = new Function(...Object.keys(stubs), names.map(n => extractFunction(RV, n)).join('\n') +
+        '\nreturn { buildSnapshot };')(...Object.values(stubs));
+    const day = '2026-11-02';
+    const trades = [
+        // Legacy V1 trades: followedRules only. Rule 7 is not in V1, so only 3 is missed.
+        { date: day, pnl: 10, setupType: 'Breakout', strategyScore: { strategyId: s.id, followedRules: [1, 2],
+            percentage: 50, grade: 'F', maxScore: 11, allMandatoryFollowed: false } },
+        { date: day, pnl: 10, setupType: 'Breakout', strategyScore: { strategyId: s.id, followedRules: [1, 2],
+            percentage: 50, grade: 'F', maxScore: 11, allMandatoryFollowed: false } },
+        // V2 snapshot trade: entries outside V2 don't count; 7 does.
+        { date: day, pnl: 10, setupType: 'Breakout', strategyScore: { strategyId: s.id, strategyVersion: 2, followedRules: [3],
+            percentage: 60, grade: 'D', maxScore: 10, allMandatoryFollowed: false, rules: [
+                { id: 3, isMandatory: true, answered: true, followed: true, showWhen: 'always', text: 'Stop below range' },
+                { id: 7, isMandatory: true, answered: true, followed: false, showWhen: 'always', text: 'Size to plan' },
+                { id: 99, isMandatory: true, answered: true, followed: false, showWhen: 'always', text: 'Old retired' },
+                { id: 98, isMandatory: true, answered: true, followed: false, showWhen: 'always', text: 'Old retired' },
+            ] } },
+    ];
+    R.buildSnapshot('monthly', { totalPnl: 30 }, trades, null);
+    assert.equal(captured.planAdh, Math.round((50 + 50 + 60) / 3));
+    assert.equal(captured.freqViolation, 'Stop below range');
 });
