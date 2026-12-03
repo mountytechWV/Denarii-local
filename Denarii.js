@@ -772,6 +772,8 @@
             // Webull (local): apply batches from main for this account; Lock stops it.
             if (typeof WebullSync !== 'undefined' && WebullSync.startBatchHandler) WebullSync.startBatchHandler(currentAccountId);
             if (window.denariiWebull) setTimeout(_wbMaybePromptReapprove, 3000);
+            // Webull skipped-orders alert: reads journalData only, not awaited.
+            try { if (window.WebullSkips) window.WebullSkips.start(); } catch (e) { /* alert only */ }
 
             // ── Phase 3: Non-blocking backfill after UI render ──────────────
             // Skip if Phase 2A migration already promoted to cloud_primary

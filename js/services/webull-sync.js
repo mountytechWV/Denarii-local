@@ -143,6 +143,66 @@
         };
     }
 
+    // What the skipped-orders alert shows for one skip. inst is the fill's
+    // instrumentKey, or null when it has none (contract read from legs[0]).
+    function skipDetails(f, q, inst, webullAccountId) {
+        const leg = (Array.isArray(f.legs) && f.legs[0]) || {};
+        const isOption = inst ? inst.assetType === 'option' : (f.instrumentType === 'OPTION' || !!leg.optionType);
+        return {
+            symbol: inst ? inst.symbol : String((isOption && leg.symbol) || f.symbol || '').toUpperCase(),
+            assetType: isOption ? 'option' : 'stock',
+            contractName: inst ? inst.contractName : '',
+            optionType: inst ? inst.optionType : (leg.optionType ? String(leg.optionType).toUpperCase() : null),
+            strike: inst ? (inst.strike || null) : (Number(leg.strike) > 0 ? Number(leg.strike) : null),
+            expiry: inst ? inst.expiry : (leg.expiry ? String(leg.expiry).slice(0, 10) : null),
+            side: f.side || null,
+            positionIntent: f.positionIntent || null,
+            skippedQty: round(q),
+            filledQty: Number(f.filledQty) || 0,
+            price: Number.isFinite(Number(f.filledPrice)) ? Number(f.filledPrice) : null,
+            filledAt: f.filledAt || null,
+            status: f.status || null,
+            webullAccountId: webullAccountId || null,
+        };
+    }
+
+    // One record per orderId: an order skipped twice in one run (part
+    // orphaned, part opposite) adds up its skipped qty and keeps the first reason.
+    function mergeSkips(skipped) {
+        const byId = new Map();
+        for (const s of Array.isArray(skipped) ? skipped : []) {
+            if (!s || !s.orderId) continue;
+            const prev = byId.get(s.orderId);
+            if (!prev) {
+                byId.set(s.orderId, { orderId: String(s.orderId), reason: s.reason, details: Object.assign({}, s.details) });
+                continue;
+            }
+            prev.details.skippedQty = round((Number(prev.details.skippedQty) || 0) + (Number(s.details && s.details.skippedQty) || 0));
+        }
+        return Array.from(byId.values());
+    }
+
+    // Order ids among rows ({ order_id, details }) that this journal's Webull
+    // trades now record in full in externalOrderIds. exclude: ids skipped in
+    // this same run (an order applied in part and skipped for the rest).
+    function resolvableIds(rows, trades, journalId, exclude) {
+        const applied = new Map();
+        for (const t of Array.isArray(trades) ? trades : []) {
+            if (!t || t.brokerAccountId !== journalId || t.source !== 'webull') continue;
+            const ids = t.externalOrderIds && typeof t.externalOrderIds === 'object' ? t.externalOrderIds : {};
+            for (const id of Object.keys(ids)) applied.set(id, (applied.get(id) || 0) + (Number(ids[id]) || 0));
+        }
+        const out = [];
+        for (const r of Array.isArray(rows) ? rows : []) {
+            const id = r && r.order_id != null ? String(r.order_id) : '';
+            if (!id || (exclude && exclude.has(id)) || !applied.has(id)) continue;
+            const need = Number(r.details && r.details.filledQty);
+            const got = applied.get(id);
+            if (need > 0 ? got >= need - 1e-6 : got > 0) out.push(id);
+        }
+        return out;
+    }
+
     // Key for an existing trade, built the same way as instrumentKey.
     function tradeKey(t) {
         if (t.assetType === 'option') {
@@ -207,10 +267,13 @@
             tally(key).seeded += q;
         }
 
-        function skip(f, q, reason, key) {
+        // inst: instrumentKey(f), or null / { skip } when it has no key.
+        function skip(f, q, reason, inst) {
+            const key = inst && inst.key;
             skipped.push({
                 orderId: f.orderId, symbol: f.symbol, side: f.positionIntent || f.side,
-                qty: round(q), dateET: dateET(f.filledAt), reason
+                qty: round(q), dateET: dateET(f.filledAt), reason,
+                details: skipDetails(f, q, key ? inst : null, ctx.webullAccountId)
             });
             if (key) tally(key).skipped += q;
         }
@@ -347,7 +410,7 @@
         for (const f of fills) {
             if (!KEEP_STATUSES.includes(f.status)) { skip(f, Number(f.filledQty) || 0, 'skipped: status ' + f.status); continue; }
             const inst = instrumentKey(f);
-            if (inst.skip) { skip(f, Number(f.filledQty), inst.skip); continue; }
+            if (inst.skip) { skip(f, Number(f.filledQty), inst.skip, inst); continue; }
 
             // Fill-level dedupe against this journal's trades: apply only
             // quantity not already recorded in externalOrderIds.
@@ -362,7 +425,7 @@
             let action, side;
             if (f.positionIntent) {
                 const m = INTENTS[f.positionIntent];
-                if (!m) { skip(f, q, 'skipped: unknown position intent', inst.key); continue; }
+                if (!m) { skip(f, q, 'skipped: unknown position intent', inst); continue; }
                 action = m[0]; side = m[1];
             } else if (f.side === 'SHORT') { action = 'open'; side = 'short'; }
             else if (f.side === 'BUY') {
@@ -371,12 +434,12 @@
                 if (p && p.side === 'short') { action = 'cover'; side = 'short'; }
                 else { action = 'open'; side = 'long'; }
             } else if (f.side === 'SELL') { action = 'close'; side = 'long'; }
-            else { skip(f, q, 'skipped: unknown side', inst.key); continue; }
+            else { skip(f, q, 'skipped: unknown side', inst); continue; }
 
             const pos = positions.get(inst.key);
             if (action === 'open') {
                 if (pos && pos.side !== side) {
-                    skip(f, q, side === 'short' ? 'skipped: short while long open' : 'skipped: opposite position open', inst.key);
+                    skip(f, q, side === 'short' ? 'skipped: short while long open' : 'skipped: opposite position open', inst);
                     continue;
                 }
                 openLot(f, inst, side, q, price, fee);
@@ -386,7 +449,7 @@
             // belong to it (e.g. a re-read overlap fill vs. a seeded position),
             // allowing for Webull's fill clock skew.
             if (!pos || pos.side !== side || timeMs(f.filledAt) < timeMs(pos.openedAt) - FILL_CLOCK_SKEW_MS) {
-                skip(f, q, pos && pos.side !== side ? 'skipped: opposite position open' : ORPHAN, inst.key);
+                skip(f, q, pos && pos.side !== side ? 'skipped: opposite position open' : ORPHAN, inst);
                 continue;
             }
             const left = closeLots(pos, f, q, price, fee);
@@ -394,7 +457,7 @@
                 // A BUY past a short's size reverses into a long (§7.3); any
                 // other excess close is a pre-start position (§7.4).
                 if (action === 'cover') openLot(f, inst, 'long', left, price, 0);
-                else skip(f, left, ORPHAN, inst.key);
+                else skip(f, left, ORPHAN, inst);
             }
         }
 
@@ -790,6 +853,55 @@
         return Object.assign(base, { creates: plan.creates, applied: ids.length });
     }
 
+    // ── Skipped orders (pure) ───────────────────────────────────────────
+    // data.webullSkipped[journalId] = { orderId → { status: 'open' | 'ignored',
+    // reason, details, firstSeenAt, lastSeenAt, seenCount } }, saved with the
+    // trades of the same batch. Ignore only silences the alert; unlike
+    // webullIgnoredOrders it never stops the order from importing.
+
+    function skipMap(data, journalId) {
+        const m = data && data.webullSkipped && data.webullSkipped[journalId];
+        return m && typeof m === 'object' ? m : {};
+    }
+
+    // The journal's skip map after this run: this run's skips added or
+    // refreshed (an ignored one stays ignored), and every record whose order
+    // `trades` now hold in full removed. Read only; prev is not changed.
+    // → { map, changed, open, resolved }; open = this run's skips not ignored.
+    function nextSkips(prev, skipped, trades, journalId, now) {
+        const map = Object.assign({}, prev || {});
+        const merged = mergeSkips(skipped);
+        let open = 0;
+        for (const s of merged) {
+            const cur = map[s.orderId];
+            map[s.orderId] = cur ? Object.assign({}, cur, {
+                reason: s.reason, details: s.details, lastSeenAt: now, seenCount: (Number(cur.seenCount) || 0) + 1,
+            }) : { status: 'open', reason: s.reason, details: s.details, firstSeenAt: now, lastSeenAt: now, seenCount: 1 };
+            if (map[s.orderId].status !== 'ignored') open++;
+        }
+        const rows = Object.keys(map).map(id => ({ order_id: id, details: map[id] && map[id].details }));
+        const ids = resolvableIds(rows, trades, journalId, new Set(merged.map(s => s.orderId)));
+        for (const id of ids) delete map[id];
+        return { map, changed: merged.length > 0 || ids.length > 0, open, resolved: ids.length };
+    }
+
+    // Open skips of every journal, oldest first:
+    // [{ journalId, orderId, reason, details, firstSeenAt }].
+    function openSkips(data) {
+        const all = data && data.webullSkipped && typeof data.webullSkipped === 'object' ? data.webullSkipped : {};
+        const out = [];
+        for (const jid of Object.keys(all)) {
+            const m = skipMap(data, jid);
+            for (const id of Object.keys(m)) {
+                const r = m[id];
+                if (!r || r.status !== 'open') continue;
+                out.push({ journalId: jid, orderId: id, reason: r.reason, details: r.details || {}, firstSeenAt: r.firstSeenAt || null });
+            }
+        }
+        return out.sort((a, b) => ((timeMs(a.firstSeenAt) || 0) - (timeMs(b.firstSeenAt) || 0)) ||
+            ((timeMs(a.details.filledAt) || 0) - (timeMs(b.details.filledAt) || 0)) || (a.orderId < b.orderId ? -1 : 1));
+    }
+
     // ── Browser wrapper ─────────────────────────────────────────────────
 
     // journalData is a top-level `let` in Denarii.js and currentAccountId one
@@ -820,7 +932,8 @@
         const runId = batch && batch.runId;
         const out = {
             ok: false, journalId: batch && batch.journalId, windowEnd: batch && batch.windowEnd,
-            created: 0, updated: 0, skipped: 0, alreadyImported: 0, review: 0, ignored: 0, notUpdated: [], error: null,
+            created: 0, updated: 0, skipped: 0, alreadyImported: 0, review: 0, ignored: 0, notUpdated: [],
+            skippedOpen: 0, resolved: 0, error: null,
         };
         const finish = async (error) => {
             out.error = error || null;
@@ -872,7 +985,14 @@
             }
             out.review = plan.review.length;
 
-            if (!plan.creates.length && !plan.updates.length && !reviewChanged) return finish(null);
+            // Skipped orders, checked against the trades as they will be after
+            // this batch, so an order that now imports clears its record.
+            const prevSkips = data.webullSkipped && data.webullSkipped[jid];
+            const updatedById = new Map(plan.updates.map(u => [String(u.trade.id), u.trade]));
+            const after = data.trades.map(t => (t && updatedById.get(String(t.id))) || t).concat(plan.creates);
+            const skips = nextSkips(prevSkips, plan.preview.skipped, after, jid, new Date().toISOString());
+
+            if (!plan.creates.length && !plan.updates.length && !reviewChanged && !skips.changed) return finish(null);
 
             // Apply in memory, remembering exactly what changed for a rollback.
             const replaced = [];
@@ -887,6 +1007,8 @@
             }
             data.trades.push(...plan.creates);
             if (reviewChanged) (data.webullReview || (data.webullReview = {}))[jid] = review;
+            const hadSkipRoot = !!data.webullSkipped;
+            if (skips.changed) (data.webullSkipped || (data.webullSkipped = {}))[jid] = skips.map;
 
             let saved;
             try { saved = await deps.save(); } catch (e) { saved = { ok: false, error: e.message || String(e) }; }
@@ -903,15 +1025,61 @@
                 if (reviewChanged) {
                     if (prevReview) data.webullReview[jid] = prevReview; else delete data.webullReview[jid];
                 }
+                if (skips.changed) {
+                    if (!hadSkipRoot) delete data.webullSkipped;
+                    else if (prevSkips) data.webullSkipped[jid] = prevSkips;
+                    else delete data.webullSkipped[jid];
+                }
                 return finish(((saved && saved.error) || 'Save failed.') + ' Nothing acknowledged; the window is re-read.');
             }
             out.created = plan.creates.length;
             out.updated = plan.updates.length;
+            out.skippedOpen = skips.open;
+            out.resolved = skips.resolved;
             try { deps.refresh(); } catch (e) { /* display only */ }
             return finish(null);
         } finally {
             applying = false;
+            notifySkips();
         }
+    }
+
+    // Lets the skipped-orders alert (js/services/webull-skips.js) repaint.
+    function notifySkips() {
+        const ws = root.WebullSkips;
+        if (!ws || typeof ws.render !== 'function') return;
+        try { ws.render(); } catch (e) { /* alert only */ }
+    }
+
+    // Ignore for one skipped order: the record turns 'ignored' (kept, not
+    // deleted) and stops alerting. A later sync still imports the order and
+    // then removes the record. Shares the `applying` lock with applyBatch; a
+    // failed save puts the record back. Returns { ok, error }. Never throws.
+    // opts (tests): journalData, save.
+    async function ignoreSkip(journalId, orderId, opts) {
+        opts = opts || {};
+        const deps = pageDeps(opts);
+        const data = deps.data;
+        if (!data) return { ok: false, error: 'Journal is not loaded.' };
+        if (!deps.save) return { ok: false, error: 'Save is not available.' };
+        if (applying) return { ok: false, error: 'A Webull sync is saving. Try again in a moment.' };
+        const map = skipMap(data, journalId);
+        const prev = map[orderId];
+        if (!prev || prev.status !== 'open') return { ok: true, error: null };   // already ignored or imported
+        applying = true;
+        try {
+            map[orderId] = Object.assign({}, prev, { status: 'ignored', ignoredAt: new Date().toISOString() });
+            let saved;
+            try { saved = await deps.save(); } catch (e) { saved = { ok: false, error: e.message || String(e) }; }
+            if (!saved || saved.ok !== true) {
+                map[orderId] = prev;
+                return { ok: false, error: ((saved && saved.error) || 'Save failed.') + ' Nothing was changed.' };
+            }
+        } finally {
+            applying = false;
+        }
+        notifySkips();
+        return { ok: true, error: null };
     }
 
     // Resolves one review item from Broker Accounts: plan → update
@@ -1052,6 +1220,7 @@
         dedupeFills, instrumentKey, tradeKey, applyFills, buildPreview, roundTo, roundTrade, planImport,
         engineHash, noteDeletedTrades, partitionFills, planBatch, applyBatch,
         reviewItems, planTradeAction, planHeldAction, resolveReview,
+        mergeSkips, resolvableIds, nextSkips, openSkips, ignoreSkip,
         startBatchHandler, stopBatchHandler, progressText,
         lastResult: (journalId) => lastResults[journalId] || null,
         EDITED, BEFORE_EXISTING, MONEY_DP, PRICE_DP,

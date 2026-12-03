@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/**/*.test.js",
-    "test:webull": "node --test tests/webull-sign.test.js tests/webull-readonly.test.js tests/electron-webull-connection.test.js tests/electron-webull-fetch.test.js tests/electron-webull-ipc.test.js tests/webull-engine.test.js tests/webull-mapper.test.js tests/webull-ui.test.js tests/webull-review.test.js",
+    "test:webull": "node --test tests/webull-sign.test.js tests/webull-readonly.test.js tests/electron-webull-connection.test.js tests/electron-webull-fetch.test.js tests/electron-webull-ipc.test.js tests/webull-engine.test.js tests/webull-mapper.test.js tests/webull-ui.test.js tests/webull-review.test.js tests/webull-skips.test.js tests/webull-skips-ui.test.js",
     "check:webull": "node scripts/check-webull-readonly.js",
     "test:cloud-trades": "node --test tests/cloud-trade-writes.test.js",
     "test:filters": "node --test tests/filter-baseline.test.js tests/filter-bar.test.js",

@@ -132,6 +132,11 @@ test('orphan SELL with no open long → skipped, nothing created', () => {
     assert.deepEqual(p.skipped[0], {
         orderId: sell.orderId, symbol: 'AAA', side: 'SELL', qty: 7, dateET: '2026-07-01',
         reason: 'skipped: opened before start date',
+        details: {
+            symbol: 'AAA', assetType: 'stock', contractName: '', optionType: null, strike: null, expiry: null,
+            side: 'SELL', positionIntent: null, skippedQty: 7, filledQty: 7, price: 10,
+            filledAt: sell.filledAt, status: 'FILLED', webullAccountId: 'A1',
+        },
     });
 });
 

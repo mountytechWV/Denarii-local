@@ -7393,3 +7393,111 @@ input[type="datetime-local"] {
 .jnl-fills-details > summary::-webkit-details-marker { display: none; }
 .jnl-fills-chev { display: inline-block; width: 10px; color: var(--text-secondary); transition: transform 0.15s ease; }
 .jnl-fills-details[open] > summary .jnl-fills-chev { transform: rotate(90deg); }
+
+/* ── Webull skipped-orders alert (js/services/webull-skips.js) ──
+   The banner sits outside #app-container, above it. While it shows, the body
+   becomes a column so the 100vh app shell fits below it instead of running
+   off the bottom; only heights change, so the KPI grid and filter bar keep
+   their width. Colors come from each theme's --danger / --bg-card /
+   --text-primary / --on-danger. */
+.wb-skip-banner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: 0;
+    padding: 10px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    border-left: 4px solid var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, var(--bg-card));
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+}
+.wb-skip-banner[hidden] { display: none; }
+body:has(> #app-container:not(.active)) > .wb-skip-banner { display: none; }
+.wb-skip-banner-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.wb-skip-banner .btn { flex: 0 0 auto; }
+@media (max-width: 600px) {
+    .wb-skip-banner .btn { width: 100%; }
+}
+body:has(> #wb-skip-banner:not([hidden])):has(> #app-container.active) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-height: 0;
+}
+body:has(> #wb-skip-banner:not([hidden])):has(> #app-container.active) > #wb-skip-banner { flex: 0 0 auto; }
+body:has(> #wb-skip-banner:not([hidden])):has(> #app-container.active) > #app-container { flex: 1 1 auto; min-height: 0; }
+body:has(> #wb-skip-banner:not([hidden])):has(> #app-container.active) .app-shell { height: 100% !important; }
+@media (min-width: 769px) {
+    body:has(> #wb-skip-banner:not([hidden])):has(> #app-container.active) aside#main-sidebar {
+        height: 100% !important;
+        max-height: 100% !important;
+    }
+}
+.wb-skip-badge {
+    order: 3;
+    margin-left: auto;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--danger);
+    color: var(--on-danger);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    flex-shrink: 0;
+}
+.wb-skip-badge[hidden] { display: none; }
+.nav-item[data-tab="dashboard"] { position: relative; }
+.sidebar.collapsed .wb-skip-badge {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+}
+@media (max-width: 900px) and (min-width: 769px) {
+    .sidebar:not(.rail-open) .wb-skip-badge {
+        position: absolute;
+        top: 2px;
+        right: 4px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        font-size: 10px;
+        line-height: 16px;
+    }
+}
+.wb-skip-modal-content { max-width: 640px; max-height: 85vh; overflow-y: auto; }
+.wb-skip-intro { color: var(--text-secondary); font-size: 13px; margin-bottom: 14px; }
+.wb-skip-error { color: var(--danger); font-size: 13px; margin-bottom: 10px; }
+.wb-skip-error[hidden] { display: none; }
+.wb-skip-empty { color: var(--text-secondary); font-size: 13px; }
+.wb-skip-row {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--danger);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    color: var(--text-primary);
+}
+.wb-skip-row-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wb-skip-row-head strong { min-width: 0; overflow-wrap: anywhere; }
+.wb-skip-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 6px 14px;
+    margin: 10px 0 6px;
+    font-size: 12px;
+}
+.wb-skip-fields dt { color: var(--text-secondary); }
+.wb-skip-fields dd { margin: 0; overflow-wrap: anywhere; }
+.wb-skip-reason { font-size: 13px; margin: 0; }

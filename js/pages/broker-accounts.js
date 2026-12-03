@@ -773,6 +773,8 @@
 
     function renderBrokerAccountsList() {
         ensureBrokerAccounts();
+        // A deleted account's skipped orders stop alerting.
+        if (typeof WebullSkips !== 'undefined' && typeof WebullSkips.render === 'function') WebullSkips.render();
         const list  = document.getElementById('broker-accounts-list');
         const empty = document.getElementById('broker-accounts-empty');
         if (!list) return;
@@ -1202,6 +1204,8 @@
             el.addEventListener('click', e => {
                 const b = e.target && e.target.closest ? e.target.closest('[data-wb-review]') : null;
                 if (b && !b.disabled) _wbReviewAction(b.dataset.wbReview, b.dataset.wbArg);
+                const s = e.target && e.target.closest ? e.target.closest('[data-wb-skip-order]') : null;
+                if (s && !s.disabled) _wbSkipIgnore(s.dataset.wbSkipOrder);
             });
             form.insertBefore(el, anchor);
         }
@@ -1352,6 +1356,7 @@
                 '</div>';
         }
         html += _wbReviewHtml(wbUi.journalId);
+        html += _wbSkipsHtml(wbUi.journalId);
 
         if (wbUi.msg) {
             html += '<div class="alert alert-' + wbUi.msgType + ' wb-alert">' + escapeHtml(wbUi.msg) + '</div>';
@@ -1426,8 +1431,47 @@
         const res = (typeof WebullSync !== 'undefined' && typeof WebullSync.lastResult === 'function') ? WebullSync.lastResult(journalId) : null;
         if (!res) return '';
         if (!res.ok) return '<div class="wb-error">Last sync not saved: ' + escapeHtml(String(res.error || 'unknown error')) + '</div>';
+        // Open skips only: an order already ignored doesn't repeat here.
+        const open = Number(res.skippedOpen) || 0;
         return '<div>Last sync: ' + res.created + ' imported, ' + res.updated + ' updated, ' +
-            res.review + ' held for review, ' + res.skipped + ' skipped</div>';
+            res.review + ' held for review, ' + res.skipped + ' skipped</div>' +
+            (open ? '<div class="wb-warn">' + open + (open === 1 ? ' order wasn\'t imported' : ' orders weren\'t imported') +
+                ' — see the alert at the top.</div>' : '');
+    }
+
+    // ── Not imported (orders the sync skipped; js/services/webull-skips.js) ──
+    // Shown under Needs review. Ignore only silences the alert; the order can
+    // still import on a later sync.
+    function _wbSkipsHtml(journalId) {
+        if (!journalId || typeof WebullSkips === 'undefined' || typeof WebullSkips.rows !== 'function') return '';
+        const rows = WebullSkips.rows(journalId);
+        if (!rows.length) return '';
+        const dis = wbUi.reviewBusy ? ' disabled' : '';
+        let html = '<div id="ba-wb-skips" class="wb-review">' +
+            '<div class="wb-review-title">Not imported (' + rows.length + ')</div>';
+        rows.forEach(r => {
+            html += '<div class="wb-review-item">' +
+                '<div>' + escapeHtml(WebullSkips.describe(r)) + ' · <span class="wb-warn">' + escapeHtml(WebullSkips.reasonText(r.reason)) + '</span></div>' +
+                '<div class="wb-review-actions">' +
+                    '<button type="button" class="btn btn-small btn-secondary" data-wb-skip-order="' + escapeHtml(String(r.orderId)) + '"' + dis + '>Ignore</button>' +
+                '</div></div>';
+        });
+        return html + '</div>';
+    }
+
+    async function _wbSkipIgnore(orderId) {
+        if (wbUi.reviewBusy || !wbUi.journalId || typeof WebullSkips === 'undefined') return;
+        const seq = wbUi.seq;
+        wbUi.reviewBusy = true;
+        _wbSetMsg(null);
+        _wbRender();
+        let res;
+        try { res = await WebullSkips.ignore({ journalId: wbUi.journalId, orderId }); } catch (e) { res = { ok: false, error: (e && e.message) || 'Could not ignore.' }; }
+        if (seq !== wbUi.seq) return;
+        wbUi.reviewBusy = false;
+        if (res && res.ok) _wbSetMsg('Ignored 1 order. It won\'t alert again; a later sync can still import it.', 'success');
+        else if (res) _wbSetMsg('Couldn\'t ignore this order: ' + (res.error || 'unknown error'), 'danger');
+        _wbRender();
     }
 
     function _wbReviewHtml(journalId) {
