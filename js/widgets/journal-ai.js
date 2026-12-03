@@ -151,6 +151,15 @@
             lines.push((sc.grade && sc.maxScore !== 0)
                 ? 'Strategy Rule Score: ' + sc.actualScore + '/' + sc.maxScore + ' (' + sc.grade + ')'
                 : 'Strategy Rule Score: no grade (no rules apply)');
+            // OR rules: which option the trade used
+            var picks = (Array.isArray(sc.rules) ? sc.rules : []).filter(function(e) {
+                return e && e.answered && Array.isArray(e.options) && Array.isArray(e.selectedOptions) && e.selectedOptions.length;
+            }).map(function(e) {
+                var sel = e.selectedOptions.map(String);
+                var used = e.options.filter(function(o) { return o && sel.indexOf(String(o.id)) !== -1; }).map(function(o) { return o.text; });
+                return used.length ? e.text + ': ' + used.join(', ') : '';
+            }).filter(Boolean);
+            if (picks.length) lines.push('OR Rule Choices: ' + picks.join('; '));
         }
 
         if (entryReason) lines.push('Entry Reason: ' + truncate(entryReason, 200));

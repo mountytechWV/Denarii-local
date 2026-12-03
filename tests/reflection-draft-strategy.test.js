@@ -130,6 +130,16 @@ test('draft restore: a draft with no strategy still restores its rule answers', 
     assert.equal(h.$('jnl-rule-7').checked, true);
 });
 
+test('draft restore: an OR option answer (<ruleId>-opt-<optionId>) restores and is marked answered', () => {
+    const h = open({ ts: 2, setup: 'Breakout', rules: ['7', '9-opt-o2'], answered: ['7', '9-opt-o1', '9-opt-o2'] });
+    assert.deepEqual(h.loaded, ['Breakout']);
+    assert.equal(h.$('jnl-rule-9-opt-o2').checked, true);
+    assert.equal(h.$('jnl-rule-9-opt-o1').checked, false);
+    assert.equal(h.$('jnl-rule-9').checked, false, 'an option id never passes for its rule id');
+    assert.ok(h.marked.includes('jnl-rule-9-opt-o2'));
+    assert.ok(h.marked.includes('jnl-rule-9-opt-o1'));
+});
+
 test('draft restore: an older draft (not newer than the save) is ignored', () => {
     const h = open({ ts: 0, setup: 'New Name', rules: ['7'] });
     assert.equal(h.$('jnl-setup-type').value, 'Breakout');

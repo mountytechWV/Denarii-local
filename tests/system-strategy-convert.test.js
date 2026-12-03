@@ -71,7 +71,8 @@ const seed = name => clone(SEEDS.find(s => s.name === name));
 // ── Save form ───────────────────────────────────────────────────────────────
 
 const HELPERS = ['normalizeStrategyName', '_isSystemStrategy', '_noteConvertedSystemName', '_systemSeedNameFor',
-    'getDemoStrategySeedList', '_tradeOnStrategy', '_strategyTradeCount', '_systemConvertQuestion'];
+    'getDemoStrategySeedList', '_tradeOnStrategy', '_strategyTradeCount', '_systemConvertQuestion',
+    '_seNormalizeOrRules', '_seOrAutoText'];
 
 function formBox(over) {
     const log = { cloud: [], idb: 0, closed: 0, confirms: [], renames: [], keysAtSave: [] };

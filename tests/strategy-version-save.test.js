@@ -72,7 +72,7 @@ const HELPERS = ['normalizeStrategyName', '_isSystemStrategy', '_noteConvertedSy
     '_strategyVersions', '_strategyRulesFor', '_strategyUsedTrades', '_strategyPinnedVersion', '_strategyScorePrevRules',
     'calculateStrategyScore', '_effectiveStars', 'calculateGradeWithMandatory', '_ruleSetChanges',
     '_applyRulesToPastTradesPlan', '_applyRulesToPastTradesInMemory', '_applyRulesToPastTrades', '_applyRulesToPastTradesFlow',
-    '_keepEarlierScores'];
+    '_keepEarlierScores', '_seNormalizeOrRules', '_seOrAutoText', '_carryOrAnswer', '_orAnswersHiddenCount'];
 
 function mine(over) {
     return Object.assign({
@@ -495,7 +495,8 @@ test('re-saving with the same strategy does not add strategyVersion, and keeps o
 
 test('New Trade and Trade Reflection saves stamp the score', () => {
     assert.match(APP, /_stampStrategyVersion\(strategyScore, selectedStrategyForTrade, _ntPrev \? _ntPrev\.strategyScore : null\);/);
-    assert.match(JNL, /var _prevScore = trade\.strategyScore;\s*trade\.strategyScore = _stampStrategyVersion\(_jnlRuleScore\(trade\.pnl\), _jnlSelectedStrategy, _prevScore\);/);
+    // _prevScore is read before the editor takes a newer score (Apply to all while open)
+    assert.match(JNL, /var _prevScore = trade\.strategyScore;[\s\S]{0,300}var _rebased = _jnlRebaseOnNewerScore\(trade\);\s*trade\.strategyScore = _stampStrategyVersion\(_jnlRuleScore\(trade\.pnl\), _jnlSelectedStrategy, _prevScore\);/);
 });
 
 // ── Pre-versioning journals ─────────────────────────────────────────────────
@@ -644,7 +645,8 @@ function applyBox(over) {
 test('apply to all: the dialog gets the rule changes; one save moves the trades with the new version', async () => {
     const { box, log, trades } = applyBox();
     await box.fns._strategySubmit(ev);
-    assert.deepEqual(log.dialogs[0].changes, { added: 1, removed: 1, addedMandatory: 1 });
+    assert.deepEqual(log.dialogs[0].changes, { added: 1, removed: 1, addedMandatory: 1,
+        optionsAdded: 0, optionsRemoved: 0, optionAnswersHidden: 0 });
     assert.equal(log.idb, 1, 'one save');
     assert.equal(log.closed, 1);
     assert.equal(log.alerts.length, 0);

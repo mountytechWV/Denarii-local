@@ -36,7 +36,13 @@
 
         // Optional enrichment fields — only include if non-empty
         if (raw.setupType)                 out.setupType      = String(raw.setupType);
-        if (raw.strategyScore != null)     out.strategyScore  = Number(raw.strategyScore);
+        // The stored grade only, never the rule snapshot: the letter, or 'no grade'
+        // when nothing was graded (grade null or 0 points). A trade taken off its
+        // strategy keeps an old score: not sent.
+        if (raw.setupType && raw.strategyScore && typeof raw.strategyScore === 'object') {
+            const sc = raw.strategyScore;
+            out.strategyScore = (sc.grade && sc.maxScore !== 0) ? String(sc.grade) : 'no grade';
+        }
         if (raw.emotion)                   out.emotion        = String(raw.emotion);
         if (raw.tags && raw.tags.length)   out.tags           = raw.tags.slice().sort(); // sorted for determinism
         if (raw.entryReason)               out.entryReason    = String(raw.entryReason);

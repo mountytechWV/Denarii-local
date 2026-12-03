@@ -42,6 +42,7 @@
         let selectedStrategyColor = '#3b82f6';
         let selectedStrategyForTrade = null;
         let followedRules = [];
+        let selectedRuleOptions = {}; // New Trade: { ruleId: [optionIds] } for OR rules
 
         // ── Shared trading-style definitions ─────────────────────────────
         // Single source of truth for trading style values and labels.
@@ -1048,6 +1049,7 @@
                 document.getElementById('strategy-rules-checklist').style.display = 'none';
                 selectedStrategyForTrade = null;
                 followedRules = [];
+                selectedRuleOptions = {};
                 return;
             }
 
@@ -1059,7 +1061,8 @@
 
             selectedStrategyForTrade = strategy;
             followedRules = [];
-            
+            selectedRuleOptions = {};
+
             const allRules = strategy.groups.flatMap(g => 
                 g.rules.map(r => ({ ...r, groupName: g.name }))
             );
@@ -1069,6 +1072,9 @@
 
             const rulesList = document.getElementById('rules-list');
             rulesList.innerHTML = applicableRules.map(rule => {
+                if (Array.isArray(rule.options) && rule.options.length >= 2) {
+                    return _orRuleChecklistHtml(rule, 'rule-', 'updateRuleScore()', [], false);
+                }
                 const isMandatory = rule.isMandatory || false;
                 const starDisplay = isMandatory ? '★★★★★★' : getStarDisplay(rule.stars);
                 const isNote = rule.stars === 0;
@@ -1103,12 +1109,23 @@
             const mandatoryRules = scoredRules.filter(r => r.isMandatory);
             
             followedRules = [];
+            selectedRuleOptions = {};
             let actualScore = 0;
             let allMandatoryFollowed = true;
 
+            // OR rules: the checked options (kept for notes too)
+            applicableRules.forEach(rule => {
+                if (!(Array.isArray(rule.options) && rule.options.length >= 2)) return;
+                selectedRuleOptions[rule.id] = rule.options.filter(o => {
+                    const cb = document.getElementById(`rule-${rule.id}-opt-${o.id}`);
+                    return cb && cb.checked;
+                }).map(o => String(o.id));
+            });
+
             scoredRules.forEach(rule => {
                 const checkbox = document.getElementById(`rule-${rule.id}`);
-                if (checkbox && checkbox.checked) {
+                const sel = selectedRuleOptions[rule.id];
+                if (sel ? sel.length > 0 : checkbox && checkbox.checked) {
                     followedRules.push(rule.id);
                     actualScore += _effectiveStars(rule);
                 } else if (rule.isMandatory) {
@@ -1174,12 +1191,19 @@
         // their settings in that version; its other saved answers (removed, or
         // for another outcome) are kept as they were, never dropped, and not
         // counted. A score with nothing to score has grade null and maxScore 0.
+        // opts.selected: { ruleId: [optionIds] } for OR rules (2+ options). An
+        // OR rule is followed when one of its options is selected; without
+        // opts.selected for it, the saved entry's selectedOptions are used.
         function calculateStrategyScore(strategy, followedRuleIds, tradePnL, opts) {
             opts = opts || {};
             const tradeOutcome = tradePnL > 0 ? 'winner' : tradePnL < 0 ? 'loser' : 'breakeven';
             const followed = new Set(followedRuleIds.map(String));
             const answered = opts.answered ? new Set(opts.answered.map(String)) : null;
+            const selected = opts.selected || {};
             const applies = r => r.showWhen === 'always' || r.showWhen === tradeOutcome;
+            const prevRules = _strategyScorePrevRules(strategy, opts.prev);
+            const prevById = {};
+            prevRules.forEach(e => { if (e) prevById[String(e.id)] = e; });
 
             // One entry per applicable pinned rule, then the saved entries not on screen
             const shown = [];
@@ -1187,16 +1211,32 @@
             _strategyRulesFor(strategy, opts.prev).forEach(g => (g.rules || []).forEach(r => {
                 if (!applies(r)) return;
                 const id = String(r.id);
-                const isFollowed = followed.has(id);
+                const isOr = Array.isArray(r.options) && r.options.length >= 2;
+                const pe = prevById[id];
+                let sel = null;
+                if (isOr) {
+                    const raw = Array.isArray(selected[id]) ? selected[id]
+                        : pe && Array.isArray(pe.selectedOptions) ? pe.selectedOptions : [];
+                    sel = raw.map(String);
+                }
+                const optionIds = isOr ? new Set(r.options.map(o => String(o.id))) : null;
+                const isFollowed = isOr ? sel.some(o => optionIds.has(o)) : followed.has(id);
                 onScreen.add(id);
-                shown.push({
+                const entry = {
                     id: r.id, text: r.text, groupName: g.name || '', stars: r.stars,
                     isMandatory: !!r.isMandatory, showWhen: r.showWhen,
                     followed: isFollowed, answered: isFollowed || !answered || answered.has(id)
-                });
+                };
+                if (isOr) {
+                    entry.options = r.options.map(o => Object.assign({}, o));
+                    entry.selectedOptions = sel;
+                }
+                // Answers Apply to all archived on this rule stay with it
+                if (pe) ['archivedSelectedOptions', 'archivedAnswer'].forEach(k => { if (pe[k] != null) entry[k] = pe[k]; });
+                shown.push(entry);
             }));
             const rules = shown.slice();
-            _strategyScorePrevRules(strategy, opts.prev).forEach(e => {
+            prevRules.forEach(e => {
                 if (!onScreen.has(String(e.id))) rules.push(e);
             });
 
@@ -1334,9 +1374,11 @@
         }
 
         // True when a rule was added or removed, or a rule's text, stars,
-        // mandatory or applies-to changed. Group names and rule order don't
-        // count. Both sides keep only the groups Save Strategy keeps (named,
-        // with a rule that has text), so a save that changes nothing is no change.
+        // mandatory, applies-to or OR options changed (an option added, removed
+        // or edited, or the rule turned into an OR rule or back). Group names,
+        // rule order and option order don't count. Both sides keep only the
+        // groups Save Strategy keeps (named, with a rule that has text), so a
+        // save that changes nothing is no change.
         function _rulesChanged(oldGroups, newGroups) {
             const byId = groups => {
                 const m = {};
@@ -1344,13 +1386,17 @@
                     .forEach(g => g.rules.forEach(r => { m[String(r.id)] = r; }));
                 return m;
             };
+            // An OR rule's options as one order-free key; '' for a normal rule
+            const optionsKey = r => Array.isArray(r.options) && r.options.length >= 2
+                ? r.options.map(o => JSON.stringify([String(o.id), o.text])).sort().join(',') : '';
             const a = byId(oldGroups), b = byId(newGroups);
             const ids = Object.keys(a);
             if (ids.length !== Object.keys(b).length) return true;
             return ids.some(id => {
                 const x = a[id], y = b[id];
                 return !y || x.text !== y.text || x.stars !== y.stars ||
-                    !!x.isMandatory !== !!y.isMandatory || x.showWhen !== y.showWhen;
+                    !!x.isMandatory !== !!y.isMandatory || x.showWhen !== y.showWhen ||
+                    optionsKey(x) !== optionsKey(y);
             });
         }
 
@@ -1400,7 +1446,8 @@
         function _applyRulesToPastTradesPlan(strategy) {
             const copy = v => JSON.parse(JSON.stringify(v));
             const ids = new Set();
-            (strategy.groups || []).forEach(g => (g.rules || []).forEach(r => ids.add(String(r.id))));
+            const curRules = {};
+            (strategy.groups || []).forEach(g => (g.rules || []).forEach(r => { ids.add(String(r.id)); curRules[String(r.id)] = r; }));
             const cur = _strategyPinnedVersion(strategy, null).v;
             const now = new Date().toISOString();
             const out = [];
@@ -1411,6 +1458,8 @@
                 if (sc.strategyId != null && sc.strategyId !== '' && String(sc.strategyId) !== String(strategy.id)) return;
                 const after = copy(sc);
                 if (after.strategyId == null || after.strategyId === '') after.strategyId = strategy.id;
+                const oldRules = {};
+                _strategyRulesFor(strategy, after).forEach(g => (g.rules || []).forEach(r => { oldRules[String(r.id)] = r; }));
                 let entries, answered;
                 if (Array.isArray(after.rules)) {
                     entries = after.rules;
@@ -1428,6 +1477,8 @@
                 const kept = entries.filter(e => e && ids.has(String(e.id)));
                 const gone = entries.filter(e => !(e && ids.has(String(e.id))));
                 if (gone.length) after.archivedRules = [].concat(after.archivedRules == null ? [] : after.archivedRules, gone);
+                const unanswered = new Set();
+                kept.forEach(e => { if (!_carryOrAnswer(e, curRules[String(e.id)], oldRules[String(e.id)])) unanswered.add(String(e.id)); });
                 after.rules = kept;
                 // A trade already on this version (a retry) gets no second entry.
                 const from = sc.strategyVersion != null ? Number(sc.strategyVersion) : 1;
@@ -1437,11 +1488,75 @@
                 }
                 after.strategyVersion = cur;
                 const res = calculateStrategyScore(strategy, kept.filter(e => e.followed).map(e => e.id), t.pnl, {
-                    answered: answered.filter(id => ids.has(id)), prev: after
+                    answered: answered.filter(id => ids.has(id) && !unanswered.has(id)), prev: after
                 });
                 if (JSON.stringify(res) !== JSON.stringify(sc)) out.push({ t, after: res });
             });
             return out;
+        }
+
+        // Apply to all, for one saved answer whose rule is or was an OR rule
+        // (changes e in place). Selections carry by option id; selections of
+        // options the rule no longer has move to archivedSelectedOptions. A
+        // followed normal rule turned into an OR rule takes its carried option
+        // when that option's text still matches exactly; an OR rule turned
+        // back into a normal rule is followed when the selected option's text
+        // is the rule's text. False when the answer can't carry over: the
+        // rule is unanswered (not a miss), its old answer archived.
+        function _carryOrAnswer(e, rule, oldRule) {
+            const isOr = r => !!r && Array.isArray(r.options) && r.options.length >= 2;
+            const wasOr = Array.isArray(e.selectedOptions);
+            if (!rule || (!wasOr && !isOr(rule))) return true;
+            const textOf = {};
+            (isOr(oldRule) ? oldRule.options : []).concat(Array.isArray(e.options) ? e.options : [])
+                .forEach(o => { if (o) textOf[String(o.id)] = o.text; });
+            const archive = sel => {
+                if (sel.length) e.archivedSelectedOptions = [].concat(e.archivedSelectedOptions == null ? [] : e.archivedSelectedOptions,
+                    sel.map(id => ({ id, text: textOf[id] != null ? textOf[id] : '' })));
+            };
+            const unanswer = () => { e.answered = false; e.followed = false; return false; };
+            if (!isOr(rule)) {
+                // OR rule back to a normal rule
+                const sel = e.selectedOptions.map(String);
+                const match = sel.find(id => textOf[id] === rule.text);
+                archive(sel.filter(id => id !== match));
+                delete e.selectedOptions;
+                delete e.options;
+                if (match) { e.followed = true; e.answered = true; return true; }
+                if (sel.length) return unanswer();
+                e.followed = false;
+                return true;
+            }
+            e.options = rule.options.map(o => Object.assign({}, o));
+            if (!wasOr) {
+                // Normal rule turned into an OR rule
+                e.selectedOptions = [];
+                if (!e.followed) return true;
+                const carried = rule.options.find(o => o.carried && o.text === e.text);
+                if (carried) { e.selectedOptions = [String(carried.id)]; return true; }
+                e.archivedAnswer = { text: e.text, followed: true };
+                return unanswer();
+            }
+            const now = new Set(rule.options.map(o => String(o.id)));
+            const sel = e.selectedOptions.map(String);
+            const keep = sel.filter(id => now.has(id));
+            archive(sel.filter(id => !now.has(id)));
+            e.selectedOptions = keep;
+            e.followed = keep.length > 0;
+            if (sel.length && !keep.length) return unanswer();
+            return true;
+        }
+
+        // How many answers Apply to all would hide (archive) on trades that
+        // keep their rules: option selections, and normal answers that can't
+        // carry to an OR rule. Worked out on copies, as the save would: the
+        // new rules pushed as the next version.
+        function _orAnswersHiddenCount(existing, groups) {
+            const copy = v => JSON.parse(JSON.stringify(v));
+            const cand = _pushStrategyVersion(Object.assign(copy(existing), { groups: copy(groups || []) }), existing);
+            const hidden = sc => (sc && Array.isArray(sc.rules) ? sc.rules : []).reduce((n, e) => n +
+                (e && Array.isArray(e.archivedSelectedOptions) ? e.archivedSelectedOptions.length : 0) + (e && e.archivedAnswer ? 1 : 0), 0);
+            return _applyRulesToPastTradesPlan(cand).reduce((n, p) => n + hidden(p.after) - hidden(p.t.strategyScore), 0);
         }
 
         // Moves the plan's trades in journalData (memory only). undo() puts
@@ -1485,20 +1600,31 @@
             }
         }
 
-        // Rules added and removed (by id) between two rule sets, and how many
-        // of the added ones are mandatory.
+        // Rules added and removed (by id) between two rule sets, how many
+        // of the added ones are mandatory, and the OR options added and removed
+        // (by id) on rules in both sets. A rule turned into an OR rule adds all
+        // its options; one turned back into a normal rule removes them.
         function _ruleSetChanges(oldGroups, newGroups) {
             const byId = groups => {
                 const m = {};
                 (groups || []).forEach(g => (g.rules || []).forEach(r => { m[String(r.id)] = r; }));
                 return m;
             };
+            const optionIds = r => Array.isArray(r.options) && r.options.length >= 2 ? r.options.map(o => String(o.id)) : [];
             const a = byId(oldGroups), b = byId(newGroups);
             const added = Object.keys(b).filter(id => !(id in a));
+            let optionsAdded = 0, optionsRemoved = 0;
+            Object.keys(a).filter(id => id in b).forEach(id => {
+                const x = optionIds(a[id]), y = optionIds(b[id]);
+                optionsAdded += y.filter(o => !x.includes(o)).length;
+                optionsRemoved += x.filter(o => !y.includes(o)).length;
+            });
             return {
                 added: added.length,
                 removed: Object.keys(a).filter(id => !(id in b)).length,
-                addedMandatory: added.filter(id => b[id].isMandatory).length
+                addedMandatory: added.filter(id => b[id].isMandatory).length,
+                optionsAdded,
+                optionsRemoved
             };
         }
 
@@ -1517,7 +1643,8 @@
             const c = changes || { added: 0, removed: 0, addedMandatory: 0 };
             const n = (k, word) => k + ' ' + word + (k === 1 ? '' : 's');
             el('strategy-version-apply-summary').textContent = trades + ' will move to the new rules: ' +
-                n(c.added, 'rule') + ' added, ' + n(c.removed, 'rule') + ' removed. Answers for removed rules are hidden, not deleted.';
+                n(c.added, 'rule') + ' added, ' + n(c.removed, 'rule') + ' removed. Answers for removed rules are hidden, not deleted.' +
+                (c.optionAnswersHidden > 0 ? ' ' + n(c.optionAnswersHidden, 'answer') + ' hidden, not deleted.' : '');
             const mandatory = el('strategy-version-apply-mandatory');
             mandatory.textContent = c.addedMandatory
                 ? (c.addedMandatory === 1 ? 'The new mandatory rule' : 'The ' + c.addedMandatory + ' new mandatory rules') +
@@ -1820,6 +1947,94 @@
             if (rule) { rule.text = text; _seRenderPreview(); }
         }
 
+        // OR rules: a rule with 2+ options. Option ids are 'o' + Date.now()
+        // + a counter and never change. text is the typed label, or the
+        // options joined with ' OR ' (autoText) when the label is blank.
+        let _seOptionSeq = 0;
+        function _seNewOptionId() { return 'o' + Date.now() + '-' + (++_seOptionSeq); }
+
+        function _seOrAutoText(rule) {
+            return (rule.options || []).map(o => (o.text || '').trim()).filter(Boolean).join(' OR ');
+        }
+
+        function _seFindRule(groupId, ruleId) {
+            const group = currentStrategyGroups.find(g => g.id === groupId);
+            return group ? group.rules.find(r => r.id === ruleId) : null;
+        }
+
+        function addRuleOption(groupId, ruleId) {
+            const rule = _seFindRule(groupId, ruleId);
+            if (!rule) return;
+            if (!Array.isArray(rule.options) || rule.options.length < 2) {
+                // First click: the rule's text becomes option 1.
+                rule.options = [{ id: _seNewOptionId(), text: rule.text || '', carried: true },
+                    { id: _seNewOptionId(), text: '' }];
+                rule.autoText = true;
+            } else {
+                rule.options.push({ id: _seNewOptionId(), text: '' });
+            }
+            if (rule.autoText) rule.text = _seOrAutoText(rule);
+            _seRenderAll();
+        }
+
+        function removeRuleOption(groupId, ruleId, optionId) {
+            const rule = _seFindRule(groupId, ruleId);
+            if (!rule || !Array.isArray(rule.options)) return;
+            rule.options = rule.options.filter(o => o.id !== optionId);
+            if (rule.options.length <= 1) {
+                // Back to a normal rule with the remaining option's text.
+                rule.text = rule.options.length ? (rule.options[0].text || '') : '';
+                delete rule.options;
+                delete rule.autoText;
+            } else if (rule.autoText) {
+                rule.text = _seOrAutoText(rule);
+            }
+            _seRenderAll();
+        }
+
+        function updateRuleOptionText(groupId, ruleId, optionId, text) {
+            const rule = _seFindRule(groupId, ruleId);
+            const opt = rule && (rule.options || []).find(o => o.id === optionId);
+            if (!opt) return;
+            opt.text = text;
+            if (rule.autoText) rule.text = _seOrAutoText(rule);
+            _seRenderPreview();
+        }
+
+        function updateRuleLabel(groupId, ruleId, label) {
+            const rule = _seFindRule(groupId, ruleId);
+            if (!rule) return;
+            if ((label || '').trim()) { rule.text = label; rule.autoText = false; }
+            else { rule.autoText = true; rule.text = _seOrAutoText(rule); }
+            _seRenderPreview();
+        }
+
+        // Save step, before the groups filter: blank options are dropped, a
+        // rule left with 1 option is a normal rule again, and an OR rule
+        // never keeps an empty text. Rules without options are untouched.
+        function _seNormalizeOrRules(groups) {
+            return (groups || []).map(g => {
+                if (!g || !Array.isArray(g.rules) || !g.rules.some(r => r && Array.isArray(r.options))) return g;
+                return Object.assign({}, g, { rules: g.rules.map(r => {
+                    if (!r || !Array.isArray(r.options)) return r;
+                    const out = Object.assign({}, r);
+                    const opts = r.options.filter(o => o && (o.text || '').trim());
+                    if (opts.length >= 2) {
+                        out.options = opts;
+                        const label = r.autoText ? '' : (r.text || '').trim();
+                        if (label) out.autoText = false;
+                        else { out.autoText = true; out.text = _seOrAutoText(out); }
+                    } else {
+                        if (opts.length === 1) out.text = opts[0].text;
+                        else if (r.autoText) out.text = '';
+                        delete out.options;
+                        delete out.autoText;
+                    }
+                    return out;
+                }) });
+            });
+        }
+
         function updateRuleMandatory(groupId, ruleId, isMandatory) {
             const group = currentStrategyGroups.find(g => g.id === groupId);
             if (!group) return;
@@ -1878,6 +2093,13 @@
                 html += '<div class="rule-checklist-group">';
                 html += '<div class="rule-checklist-group-header">' + escapeHtml(group.name || 'Rules') + '</div>';
                 rules.forEach(function(rule) {
+                    if (Array.isArray(rule.options) && rule.options.length >= 2) {
+                        var sel = (saved && saved.selected[String(rule.id)]) || [];
+                        html += _orRuleChecklistHtml(rule, idPrefix, onchangeFn + '(this)', sel,
+                            !!(saved && !sel.length && saved.unanswered[String(rule.id)]),
+                            saved && saved.optOldText[String(rule.id)]);
+                        return;
+                    }
                     var isMandatory = rule.isMandatory || false;
                     var starDisplay = isMandatory ? '★★★★★★' : getStarDisplay(rule.stars);
                     var isNote = rule.stars === 0;
@@ -1904,6 +2126,55 @@
             return html;
         }
 
+        // An OR rule (2+ options) in a trade checklist, shared by the Trade
+        // Journal and New Trade. The header has no checkbox; each option is
+        // its own checkbox, id <idPrefix><ruleId>-opt-<optionId>. The wrapper
+        // (<idPrefix><ruleId>-or) carries data-unanswered for the whole rule.
+        // oldText: { optionId: saved wording } for options answered under
+        // other wording.
+        function _orRuleChecklistHtml(rule, idPrefix, onchange, selectedIds, unanswered, oldText) {
+            var isMandatory = rule.isMandatory || false;
+            var isNote = rule.stars === 0;
+            var starDisplay = isMandatory ? '★★★★★★' : getStarDisplay(rule.stars);
+            var sel = (selectedIds || []).map(String);
+            var html = '<div class="rule-or-wrap" id="' + idPrefix + rule.id + '-or"' + (unanswered ? ' data-unanswered="true"' : '') + '>' +
+                '<div class="rule-checklist-item rule-or' + (isNote ? ' note' : '') + '">' +
+                    '<span class="rule-or-label">' +
+                        escapeHtml(rule.text) +
+                        (isNote ? ' <em>(note only)</em>' : '') +
+                        (isMandatory ? ' <strong>(MANDATORY)</strong>' : '') +
+                        (!isNote ? ' <span class="rule-stars">' + starDisplay + '</span>' : '') +
+                        ' <span class="rule-or-hint">(pick one)</span>' +
+                        (unanswered ? ' <em class="rule-unanswered">(unanswered)</em>' : '') +
+                    '</span>' +
+                '</div>' +
+                '<div class="rule-or-options">';
+            rule.options.forEach(function(o) {
+                var cbId = idPrefix + rule.id + '-opt-' + escapeHtml(String(o.id));
+                var was = oldText && oldText[String(o.id)];
+                html += '<div class="rule-checklist-item rule-or-option' + (isNote ? ' note' : '') + '">' +
+                    '<input type="checkbox" id="' + cbId + '" data-or-rule="' + rule.id + '" onchange="_orRulePickOne(this);' + onchange + '"' +
+                    (sel.indexOf(String(o.id)) !== -1 ? ' checked' : '') + (isNote ? ' data-note="true"' : '') + '>' +
+                    '<label for="' + cbId + '">' + escapeHtml(o.text) + '</label>' +
+                    (was ? '<div class="rule-old-text" style="font-size:11px;color:var(--text-secondary);margin-left:24px;">Answered as: ' + escapeHtml(was) + '</div>' : '') +
+                    '</div>';
+            });
+            return html + '</div></div>';
+        }
+
+        // OR rules are pick-one: checking an option unchecks the rule's other
+        // options. Unchecking the checked one leaves none checked. Runs before
+        // the page's score update and its draft save (a change listener on a
+        // parent), so both see the swapped state.
+        function _orRulePickOne(cb) {
+            if (!cb || !cb.checked) return;
+            var box = cb.closest && cb.closest('.rule-or-options');
+            if (!box) return;
+            box.querySelectorAll('input[type="checkbox"]').forEach(function(other) {
+                if (other !== cb) other.checked = false;
+            });
+        }
+
         // What a trade's saved score says about each rule of its pinned
         // version: ids with no saved answer and saved wording that has since
         // changed. Saved rules outside that version are not shown (they stay
@@ -1914,14 +2185,27 @@
             if (!score || String(score.strategyId) !== String(strategy.id)) return null;
             var saved = {};
             prev.forEach(function(e) { saved[String(e.id)] = e; });
-            var view = { unanswered: {}, oldText: {}, answers: saved };
+            var view = { unanswered: {}, oldText: {}, answers: saved, selected: {}, optOldText: {} };
             _strategyRulesFor(strategy, score).forEach(function(g) {
                 (g.rules || []).forEach(function(r) {
                     var id = String(r.id);
                     var e = saved[id];
+                    var isOr = Array.isArray(r.options) && r.options.length >= 2;
                     // Only a snapshot knows which rules were asked
                     if (Array.isArray(score.rules) && (!e || !e.answered)) view.unanswered[id] = true;
-                    if (e && e.answered && e.text && e.text !== r.text) view.oldText[id] = e.text;
+                    // An OR rule's auto text follows its options; their wording shows per option
+                    if (e && e.answered && e.text && e.text !== r.text && !(isOr && r.autoText)) view.oldText[id] = e.text;
+                    if (isOr && e && Array.isArray(e.selectedOptions)) {
+                        view.selected[id] = e.selectedOptions.map(String);
+                        var savedText = {};
+                        (Array.isArray(e.options) ? e.options : []).forEach(function(o) { savedText[String(o.id)] = o.text; });
+                        r.options.forEach(function(o) {
+                            var t = savedText[String(o.id)];
+                            if (view.selected[id].indexOf(String(o.id)) !== -1 && t && t !== o.text) {
+                                (view.optOldText[id] = view.optOldText[id] || {})[String(o.id)] = t;
+                            }
+                        });
+                    }
                 });
             });
             return view;
@@ -1985,11 +2269,29 @@
                         ).join('');
                 }
 
+                const isOr = Array.isArray(rule.options) && rule.options.length >= 2;
+                const textInput = isOr
+                    ? `<input type="text" placeholder="Label (optional), e.g. Exit"
+                               value="${(rule.autoText ? '' : (rule.text || '')).replace(/"/g, '&quot;')}"
+                               oninput="updateRuleLabel(${gid},${rid},this.value)">`
+                    : `<input type="text" placeholder="E.g., Stock gapped up >5% with volume"
+                               value="${(rule.text || '').replace(/"/g, '&quot;')}"
+                               oninput="updateRuleText(${gid},${rid},this.value)">`;
+                const optionsHtml = isOr ? `<div class="rule-or-options">${rule.options.map((o, i) => {
+                    const oid = String(o.id).replace(/[^\w-]/g, '');
+                    return `<div class="se-rule-or-option">
+                        <input type="text" placeholder="Option ${i + 1}"
+                               value="${(o.text || '').replace(/"/g, '&quot;')}"
+                               oninput="updateRuleOptionText(${gid},${rid},'${oid}',this.value)">
+                        <button type="button" class="se-rule-del" title="Remove option" onclick="removeRuleOption(${gid},${rid},'${oid}')">&#10005;</button>
+                    </div>`;
+                }).join('')}</div>` : '';
+
                 return `<div class="se-rule">
                     <div class="se-rule-primary">
-                        <input type="text" placeholder="E.g., Stock gapped up >5% with volume"
-                               value="${(rule.text || '').replace(/"/g, '&quot;')}"
-                               oninput="updateRuleText(${gid},${rid},this.value)">
+                        ${textInput}
+                        ${optionsHtml}
+                        <button type="button" class="se-rule-or-add" onclick="addRuleOption(${gid},${rid})">+ Add OR option</button>
                     </div>
                     <div class="se-rule-secondary">
                         <span class="se-rule-ctrl">
@@ -2047,11 +2349,20 @@
                     const swLabels = { always: 'Always', winner: 'Win', loser: 'Loss', breakeven: 'Break Even' };
                     inlineParts.push(`<span class="se-pv-tag se-pv-tag-showwhen">${swLabels[showWhen] || showWhen}</span>`);
 
+                    // OR rule: "Label: a OR b", or just the options without a label
+                    let textHtml = text ? escapeHtml(text) : '';
+                    if (Array.isArray(r.options) && r.options.length >= 2) {
+                        const opts = r.options.map(o => (o.text || '').trim()).filter(Boolean)
+                            .map(t => escapeHtml(t)).join(' <span class="se-pv-tag">OR</span> ');
+                        const label = r.autoText ? '' : text.trim();
+                        textHtml = label && opts ? escapeHtml(label) + ': ' + opts : (opts || (label ? escapeHtml(label) : ''));
+                    }
+
                     return `<div class="se-pv-rule">
                         <span class="se-pv-bullet${isMandatory ? ' mandatory' : ''}"></span>
                         <div class="se-pv-rule-body">
                             <div class="se-pv-rule-row">
-                                <span class="se-pv-rule-text${text ? '' : ' empty'}">${text ? escapeHtml(text) : 'Empty rule'}</span>
+                                <span class="se-pv-rule-text${textHtml ? '' : ' empty'}">${textHtml || 'Empty rule'}</span>
                                 <span class="se-pv-inline-meta">${inlineParts.join('')}</span>
                             </div>
                         </div>
@@ -2120,7 +2431,7 @@
                 name: rawName,
                 description: document.getElementById('strategy-description').value,
                 color: selectedStrategyColor,
-                groups: currentStrategyGroups.filter(g => g.name && g.rules.some(r => r.text)),
+                groups: _seNormalizeOrRules(currentStrategyGroups).filter(g => g.name && g.rules.some(r => r.text)),
                 created: existingStrat ? existingStrat.created : new Date().toISOString(),
                 updated: new Date().toISOString(),
                 createdBy: existingStrat ? (existingStrat.createdBy || currentUsername || 'User') : (currentUsername || 'User'),
@@ -2144,7 +2455,8 @@
                     let suggested = rawName !== existingStrat.name ? rawName : existingStrat.name + ' (Copy)';
                     for (let n = 2; _newStrategyNameProblem(suggested); n++) suggested = existingStrat.name + ' (Copy ' + n + ')';
                     const pick = await _strategyRuleSaveDialog(existingStrat.name, used, suggested,
-                        _ruleSetChanges(existingStrat.groups, strategy.groups));
+                        Object.assign(_ruleSetChanges(existingStrat.groups, strategy.groups),
+                            { optionAnswersHidden: _orAnswersHiddenCount(existingStrat, strategy.groups) }));
                     if (!pick) return;
                     if (pick.choice === 'strategy') {
                         await _saveRulesAsNewStrategy(strategy, pick.name);
@@ -2194,7 +2506,6 @@
                 journalData.strategies.push(strategy);
             }
 
-            const wasEdit = !!editingStrategyId;
             if (typeof _isCloudPrimarySave === 'function' && _isCloudPrimarySave()) {
                 var _csRes = await _saveStrategyToSupabase(strategy);
                 if (!_csRes.success) console.warn('[CloudSave] Strategy save failed, falling back to cache.');
@@ -4508,9 +4819,16 @@
                 strategyScore = calculateStrategyScore(selectedStrategyForTrade, followedRules, pnl, {
                     answered: selectedStrategyForTrade.groups.flatMap(function(g) { return g.rules || []; })
                         .filter(function(r) { return r.showWhen === 'always'; }).map(function(r) { return r.id; }),
+                    selected: selectedRuleOptions,
                     prev: _ntPrev ? _ntPrev.strategyScore : null
                 });
                 _stampStrategyVersion(strategyScore, selectedStrategyForTrade, _ntPrev ? _ntPrev.strategyScore : null);
+            }
+            // A re-save that can't score (open again, or no strategy) keeps the
+            // score saved earlier for this trade instead of dropping it.
+            if (!strategyScore && existingId) {
+                var _ntEarlier = (journalData.trades || []).find(function(t) { return String(t.id) === String(existingId); });
+                if (_ntEarlier && _ntEarlier.strategyScore) strategyScore = _ntEarlier.strategyScore;
             }
 
             // Multi-fill mode
@@ -4966,6 +5284,7 @@
             toggleOptionFields();
             selectedStrategyForTrade = null;
             followedRules = [];
+            selectedRuleOptions = {};
             document.getElementById('strategy-rules-checklist').style.display = 'none';
             _ntCreatedTradeId = null;
             _ntCreatedSaved = false;

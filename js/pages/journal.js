@@ -73,7 +73,9 @@
                 rulesEl.querySelectorAll('input[type="checkbox"]').forEach(function(cb) {
                     var m = (cb.id || '').match(/^jnl-rule-(.+)$/);
                     if (!m) return;
-                    if (!cb.hasAttribute('data-unanswered')) answered.push(m[1]);
+                    // An OR option (jnl-rule-<ruleId>-opt-<optionId>) is answered with its rule
+                    var orWrap = cb.hasAttribute('data-or-rule') ? document.getElementById('jnl-rule-' + cb.getAttribute('data-or-rule') + '-or') : null;
+                    if (!cb.hasAttribute('data-unanswered') && !(orWrap && orWrap.hasAttribute('data-unanswered'))) answered.push(m[1]);
                     if (cb.checked) rules.push(m[1]);
                 });
             }
@@ -384,10 +386,14 @@
 
         if (_jnlSelectedStrategy && !stayOpen) {
             var _prevScore = trade.strategyScore;
+            // Apply to all may have moved the trade to newer rules while this
+            // editor was open: score against those, never the version shown.
+            var _rebased = _jnlRebaseOnNewerScore(trade);
             trade.strategyScore = _stampStrategyVersion(_jnlRuleScore(trade.pnl), _jnlSelectedStrategy, _prevScore);
             // A move to another strategy keeps the old score and answers
             // (priorStrategyScores) and the pre-versioning backup.
             _keepEarlierScores(trade.strategyScore, _prevScore);
+            if (_rebased) _jnlLoadStrategyRules(_jnlSelectedStrategy.name, trade.strategyScore);
         }
 
         trade.tradeGrade = document.getElementById('jnl-trade-grade').value;
@@ -2102,6 +2108,7 @@
 
     var _jnlFollowedRules = [];
     var _jnlAnsweredRules = [];
+    var _jnlSelectedOptions = {}; // { ruleId: [optionIds] } for OR rules on screen
     var _jnlSelectedStrategy = null;
     // The trade's saved score for the shown strategy; its answers for rules
     // not on screen are kept when the trade saves.
@@ -2115,6 +2122,7 @@
             _jnlPrevScore = null;
             _jnlFollowedRules = [];
             _jnlAnsweredRules = [];
+            _jnlSelectedOptions = {};
             return;
         }
         var strategy = (journalData.strategies || []).find(function(s) { return s.name === strategyName; });
@@ -2144,8 +2152,17 @@
         _jnlUpdateRuleScore();
     }
 
-    // A ticked or unticked rule counts as answered from then on.
+    // A ticked or unticked rule counts as answered from then on. For an OR
+    // option the whole OR rule (its wrapper) does.
     function _jnlMarkRuleAnswered(cb) {
+        if (cb && cb.hasAttribute('data-or-rule')) {
+            var wrap = document.getElementById('jnl-rule-' + cb.getAttribute('data-or-rule') + '-or');
+            if (!wrap || !wrap.hasAttribute('data-unanswered')) return;
+            wrap.removeAttribute('data-unanswered');
+            var orTag = wrap.querySelector && wrap.querySelector('.rule-unanswered');
+            if (orTag) orTag.remove();
+            return;
+        }
         if (!cb || !cb.hasAttribute('data-unanswered')) return;
         cb.removeAttribute('data-unanswered');
         var tag = cb.parentNode && cb.parentNode.querySelector('.rule-unanswered');
@@ -2163,7 +2180,20 @@
 
         _jnlFollowedRules = [];
         _jnlAnsweredRules = [];
+        _jnlSelectedOptions = {};
         shown.forEach(function(rule) {
+            if (Array.isArray(rule.options) && rule.options.length >= 2) {
+                var wrap = document.getElementById('jnl-rule-' + rule.id + '-or');
+                if (!wrap) return;
+                var sel = rule.options.filter(function(o) {
+                    var ocb = document.getElementById('jnl-rule-' + rule.id + '-opt-' + o.id);
+                    return ocb && ocb.checked;
+                }).map(function(o) { return String(o.id); });
+                _jnlSelectedOptions[rule.id] = sel;
+                if (sel.length && rule.stars > 0) _jnlFollowedRules.push(rule.id);
+                if (!wrap.hasAttribute('data-unanswered')) _jnlAnsweredRules.push(rule.id);
+                return;
+            }
             var cb = document.getElementById('jnl-rule-' + rule.id);
             if (!cb) return;
             if (cb.checked && rule.stars > 0) _jnlFollowedRules.push(rule.id);
@@ -2183,10 +2213,44 @@
         }
     }
 
+    // The trade's saved score moved to another version of this strategy
+    // since the editor loaded it (Apply to all): the editor takes the newer
+    // score, and the answers on screen carry over for rules it still has.
+    // True when it did.
+    function _jnlRebaseOnNewerScore(trade) {
+        var cur = trade && trade.strategyScore;
+        var mine = _jnlPrevScore;
+        if (!cur || !mine || cur === mine || !_jnlSelectedStrategy) return false;
+        var onThis = function(s) {
+            return s.strategyId == null || s.strategyId === '' || String(s.strategyId) === String(_jnlSelectedStrategy.id);
+        };
+        var ver = function(s) { return s.strategyVersion != null ? Number(s.strategyVersion) : 1; };
+        if (!onThis(cur) || !onThis(mine) || ver(cur) === ver(mine)) return false;
+        // The strategy was saved as a new object with the new version
+        var fresh = (journalData.strategies || []).find(function(s) { return String(s.id) === String(_jnlSelectedStrategy.id); });
+        if (fresh) _jnlSelectedStrategy = fresh;
+        _jnlPrevScore = cur;
+        _jnlUpdateRuleScore();
+        // Rules not on screen in that form (new, or turned into or out of an
+        // OR rule) keep the newer score's answers.
+        var saved = {};
+        (Array.isArray(cur.rules) ? cur.rules : []).forEach(function(e) { if (e) saved[String(e.id)] = e; });
+        _strategyRulesFor(_jnlSelectedStrategy, cur).forEach(function(g) {
+            (g.rules || []).forEach(function(r) {
+                var isOr = Array.isArray(r.options) && r.options.length >= 2;
+                var e = saved[String(r.id)];
+                if (!e || document.getElementById('jnl-rule-' + r.id + (isOr ? '-or' : ''))) return;
+                if (e.answered && _jnlAnsweredRules.indexOf(r.id) === -1) _jnlAnsweredRules.push(r.id);
+                if (!isOr && e.followed && r.stars > 0 && _jnlFollowedRules.indexOf(r.id) === -1) _jnlFollowedRules.push(r.id);
+            });
+        });
+        return true;
+    }
+
     // The score the trade saves: rules on screen as shown, saved answers kept.
     function _jnlRuleScore(pnl) {
         return calculateStrategyScore(_jnlSelectedStrategy, _jnlFollowedRules, pnl,
-            { answered: _jnlAnsweredRules, prev: _jnlPrevScore });
+            { answered: _jnlAnsweredRules, selected: _jnlSelectedOptions, prev: _jnlPrevScore });
     }
 
     // ── Trade list pagination navigation ─────────────────────────────────────

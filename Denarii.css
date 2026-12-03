@@ -884,6 +884,11 @@
         .se-rule-star-note.active { background: #64748b; color: #fff; border-color: #64748b; }
         .se-rule-del { border: none; background: transparent; cursor: pointer; color: var(--text-secondary); font-size: 14px; padding: 2px 4px; border-radius: 4px; }
         .se-rule-del:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+        .se-rule-or-add { border: none; background: transparent; cursor: pointer; color: var(--text-secondary); font-size: 12px; padding: 4px 0 0; }
+        .se-rule-or-add:hover { color: var(--text-primary); text-decoration: underline; }
+        .se-rule-primary .rule-or-options { margin: 6px 0 0 24px; border-left: 2px solid var(--border); padding-left: 8px; }
+        .se-rule-or-option { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+        .se-rule-or-option input[type="text"] { flex: 1; min-width: 0; width: auto; }
         .se-rule-mandatory-badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--danger); color: var(--on-danger); text-transform: uppercase; }
         .se-rule-add { margin-top: 6px; }
 
@@ -925,6 +930,10 @@
         .rule-checklist-group-header { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-secondary); padding: 0 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
         .rule-checklist-item { display: flex; align-items: center; gap: 12px; padding: 8px; background: var(--bg-primary); border-radius: 6px; margin-bottom: 6px; }
         .rule-checklist-item input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+        /* OR rule: a header row without a checkbox, its options indented under it */
+        .rule-or-label { flex: 1; font-size: 13px; }
+        .rule-or-hint { font-size: 11px; color: var(--text-secondary); }
+        .rule-or-wrap .rule-or-options { margin: 0 0 6px 24px; border-left: 2px solid var(--border); padding-left: 8px; }
         .rule-checklist-item label { margin: 0; cursor: pointer; flex: 1; font-size: 13px; text-transform: none; letter-spacing: normal; font-weight: normal; }
         .rule-checklist-item.note { opacity: 0.7; }
         .rule-stars { color: #c49a2a; font-weight: 500; margin-left: 4px; letter-spacing: 0.5px; }

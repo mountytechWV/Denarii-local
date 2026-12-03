@@ -456,8 +456,10 @@
             if (t.emotion)              c.emo    = t.emotion;
             // The stored grade only, not the full rule snapshot. No grade
             // (null or 0 points) is left out. A trade taken off its strategy
-            // keeps an old score: not sent.
-            if (t.setupType && t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) c.score = t.strategyScore.grade;
+            // keeps an old score: not sent. A formatted trade (formatter.js)
+            // already carries the grade as text ('no grade' included).
+            if (t.setupType && typeof t.strategyScore === 'string') c.score = t.strategyScore;
+            else if (t.setupType && t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) c.score = t.strategyScore.grade;
             // Option-specific fields
             if (t.optionType)           c.optType = t.optionType;
             if (t.strike != null)       c.strike  = t.strike;
