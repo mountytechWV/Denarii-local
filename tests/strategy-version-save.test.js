@@ -2,7 +2,7 @@
 // use and offers a new version or a new strategy; new trades and trades moved
 // to another strategy are stamped with strategyVersion. Local save only: a save
 // result other than { ok: true } undoes the new version or the new strategy.
-// ("Apply to all past trades" is a later port.)
+// "Apply to all past trades" moves the trades in the same save, or undoes them.
 // Same harness as system-strategy-convert.test.js: real functions are cut out
 // of the browser scripts and run in a `with` scope (unknown globals are inert).
 const test = require('node:test');
@@ -70,7 +70,9 @@ const HELPERS = ['normalizeStrategyName', '_isSystemStrategy', '_noteConvertedSy
     '_tradeOnStrategy', '_strategyTradeCount', '_systemConvertQuestion', '_rulesChanged', '_strategyUsedTradeCount',
     '_pushStrategyVersion', '_newStrategyNameProblem', '_saveRulesAsNewStrategy', '_stampStrategyVersion',
     '_strategyVersions', '_strategyRulesFor', '_strategyUsedTrades', '_strategyPinnedVersion', '_strategyScorePrevRules',
-    'calculateStrategyScore', '_effectiveStars', 'calculateGradeWithMandatory'];
+    'calculateStrategyScore', '_effectiveStars', 'calculateGradeWithMandatory', '_ruleSetChanges',
+    '_applyRulesToPastTradesPlan', '_applyRulesToPastTradesInMemory', '_applyRulesToPastTrades', '_applyRulesToPastTradesFlow',
+    '_keepEarlierScores'];
 
 function mine(over) {
     return Object.assign({
@@ -111,11 +113,15 @@ function formBox(over) {
             vals.journalData.trades.forEach(t => { if (t.setupType === existing.name) t.setupType = updated.name; });
             return true;
         },
-        _strategyRuleSaveDialog: async (name, count, suggested) => {
-            log.dialogs.push({ name, count, suggested });
+        _strategyRuleSaveDialog: async (name, count, suggested, changes) => {
+            log.dialogs.push({ name, count, suggested, changes });
             return over.pick === undefined ? { choice: 'version' } : over.pick;
         },
-        saveToIndexedDB: async () => { log.idb++; return over.saveResult !== undefined ? over.saveResult : { ok: true }; },
+        saveToIndexedDB: async () => {
+            log.idb++;
+            if (over.saveResults) return over.saveResults.shift();
+            return over.saveResult !== undefined ? over.saveResult : { ok: true };
+        },
         closeStrategyEditor: () => { log.closed++; },
         updateStrategiesList: () => { log.listed++; },
         updateStrategyDropdown: () => {},
@@ -531,11 +537,14 @@ test('the modal is in the page with its choices and Cancel, outside #app-contain
     for (const id of ['strategy-version-modal', 'strategy-version-title', 'strategy-version-as-version',
         'strategy-version-as-strategy', 'strategy-version-cancel', 'strategy-version-name', 'strategy-version-back',
         'strategy-version-create', 'strategy-version-keep', 'strategy-version-error', 'strategy-version-choices',
-        'strategy-version-name-step']) {
+        'strategy-version-name-step', 'strategy-version-apply-all', 'strategy-version-all-count',
+        'strategy-version-apply-step', 'strategy-version-apply-summary', 'strategy-version-apply-mandatory',
+        'strategy-version-apply']) {
         assert.ok(HTML.includes('id="' + id + '"'), id);
     }
     assert.ok(HTML.indexOf('id="strategy-version-as-version"') < HTML.indexOf('id="strategy-version-as-strategy"'), 'new version comes first');
-    assert.ok(!HTML.includes('strategy-version-apply'), '"Apply to all past trades" comes with its own port');
+    assert.ok(HTML.indexOf('id="strategy-version-as-strategy"') < HTML.indexOf('id="strategy-version-apply-all"'), 'apply to all comes last');
+    assert.match(HTML, /Apply to all past trades<\/span>/);
     assert.ok(HTML.indexOf('id="strategy-version-modal"') < HTML.indexOf('id="app-container"'), 'not inside #app-container');
     assert.equal((HTML.match(/<main\b/g) || []).length, (HTML.match(/<\/main>/g) || []).length);
 });
@@ -602,4 +611,231 @@ test('dialog: new strategy asks for a name and refuses a taken one; Back returns
     d.el('strategy-version-name').value = '  Breakout B ';
     d.el('strategy-version-create').onclick();
     assert.deepEqual(await p, { choice: 'strategy', name: 'Breakout B' });
+});
+
+// ── Apply to all past trades ────────────────────────────────────────────────
+
+// V2 drops rule 1, keeps rule 2 and adds mandatory rule 3.
+const v2Groups = () => [{ id: 10, name: 'Entry', rules: [
+    { id: 2, text: 'Above VWAP', stars: 3, isMandatory: true, showWhen: 'always' },
+    { id: 3, text: 'Tight stop', stars: 2, isMandatory: true, showWhen: 'always' },
+] }];
+
+// Trades scored on V1: two on the strategy, one with a case variant of its
+// name, one taken off it, one without a score.
+function applyBox(over) {
+    const s = mine();
+    const trades = [
+        { id: 'a', setupType: 'Breakout', pnl: 50 },
+        { id: 'b', setupType: 'Breakout', pnl: -10 },
+        { id: 'c', setupType: 'breakout', pnl: 20 },
+        { id: 'd', setupType: 'Other', pnl: 30 },
+        { id: 'e', setupType: 'Breakout', pnl: 5 },
+    ];
+    const made = formBox(Object.assign({ strategy: s, groups: v2Groups(), trades, pick: { choice: 'all' } }, over || {}));
+    const score = (followed, pnl) => made.box.fns.calculateStrategyScore(s, followed, pnl, {});
+    trades[0].strategyScore = score([1, 2], 50);
+    trades[1].strategyScore = score([2], -10);
+    trades[2].strategyScore = score([1, 2], 20);
+    trades[3].strategyScore = score([1], 30);
+    return Object.assign(made, { trades });
+}
+
+test('apply to all: the dialog gets the rule changes; one save moves the trades with the new version', async () => {
+    const { box, log, trades } = applyBox();
+    await box.fns._strategySubmit(ev);
+    assert.deepEqual(log.dialogs[0].changes, { added: 1, removed: 1, addedMandatory: 1 });
+    assert.equal(log.idb, 1, 'one save');
+    assert.equal(log.closed, 1);
+    assert.equal(log.alerts.length, 0);
+    assert.equal(stored(box).currentVersion, 2);
+
+    const a = trades[0].strategyScore;
+    assert.equal(a.strategyVersion, 2);
+    assert.deepEqual(a.archivedRules.map(e => [e.id, e.followed]), [[1, true]], 'removed rule archived with its answer');
+    const byId = id => a.rules.find(e => String(e.id) === String(id));
+    assert.equal(byId(2).followed, true, 'kept answer carried by rule id');
+    assert.equal(byId(3).answered, false, 'new rule unanswered');
+    assert.equal(byId(1), undefined);
+    assert.deepEqual(a.followedRules, [2]);
+    assert.equal(a.allMandatoryFollowed, true, 'an unanswered new mandatory rule is not a miss');
+    assert.equal(a.appliedFrom.length, 1);
+    assert.equal(a.appliedFrom[0].fromVersion, 1);
+    assert.equal(a.appliedFrom[0].toVersion, 2);
+    assert.equal(trades[1].strategyScore.strategyVersion, 2);
+});
+
+test('apply to all: only trades whose Setup Type is exactly the strategy name change', async () => {
+    const { box, trades } = applyBox();
+    const before = clone(trades);
+    await box.fns._strategySubmit(ev);
+    assert.deepEqual(trades[2], before[2], 'case variant untouched');
+    assert.deepEqual(trades[3], before[3], 'taken off the strategy: kept score untouched');
+    assert.deepEqual(trades[4], before[4], 'no score: untouched');
+    assert.notDeepEqual(trades[0], before[0]);
+});
+
+test('apply to all: a failed save leaves the journal unchanged and the editor open', async () => {
+    for (const saveResult of [{ ok: false, error: 'Session not ready.' }, null, {}]) {
+        const { box, log } = applyBox({ saveResult });
+        const before = clone(box.g.journalData);
+        await box.fns._strategySubmit(ev);
+        assert.deepEqual(box.g.journalData, before, 'strategy and every trade as they were');
+        assert.equal(log.closed, 0, 'editor stays open');
+        assert.equal(log.alerts.length, 1);
+        assert.match(log.alerts[0], /could not be saved.*past trades keep their earlier rules/);
+    }
+});
+
+test('apply to all: a save that throws is undone too', async () => {
+    const { box, log } = applyBox();
+    box.g.saveToIndexedDB = async () => { throw new Error('disk'); };
+    const before = clone(box.g.journalData);
+    await box.fns._strategySubmit(ev);
+    assert.deepEqual(box.g.journalData, before);
+    assert.equal(log.closed, 0);
+});
+
+test('apply to all: running it again changes nothing and adds no second appliedFrom', async () => {
+    const { box, trades } = applyBox();
+    await box.fns._strategySubmit(ev);
+    const after = clone(trades);
+    assert.deepEqual(box.fns._applyRulesToPastTradesPlan(stored(box)), []);
+    const res = await box.fns._applyRulesToPastTrades(stored(box));
+    assert.deepEqual(res, { total: 0, ok: true });
+    assert.deepEqual(trades, after);
+});
+
+test('apply to all: "Save as new version" and Cancel never touch trades', async () => {
+    for (const pick of [{ choice: 'version' }, null]) {
+        const { box, trades } = applyBox({ pick });
+        const before = clone(trades);
+        await box.fns._strategySubmit(ev);
+        assert.deepEqual(trades, before);
+    }
+});
+
+test('apply to all: archived answers are appended, never replaced', async () => {
+    const { box, trades } = applyBox();
+    trades[0].strategyScore.archivedRules = [{ id: 99, text: 'Older', followed: true, answered: true }];
+    await box.fns._strategySubmit(ev);
+    assert.deepEqual(trades[0].strategyScore.archivedRules.map(e => e.id), [99, 1]);
+});
+
+test('apply to all with a rename: trades move after the rename; a failed save is undone and Try again finishes', async () => {
+    const { box, log, trades } = applyBox({ name: 'Breakout Pro', saveResults: [{ ok: false }, { ok: true }] });
+    await box.fns._strategySubmit(ev);
+    assert.equal(log.renames.length, 1);
+    assert.equal(log.confirms.length, 1, 'retry offered once');
+    assert.match(log.confirms[0].m, /2 trades still use their earlier rules.*Try again\?/);
+    assert.equal(log.idb, 2);
+    assert.equal(trades[0].strategyScore.strategyVersion, 2);
+    assert.equal(trades[0].strategyScore.appliedFrom.length, 1);
+});
+
+test('apply to all with a rename: declining the retry leaves the trades as they were', async () => {
+    const { box, log, trades } = applyBox({ name: 'Breakout Pro', saveResults: [{ ok: false }] });
+    box.g.confirm = m => { log.confirms.push({ m }); return false; };
+    const scores = clone(trades.map(t => t.strategyScore || null));
+    await box.fns._strategySubmit(ev);
+    assert.deepEqual(trades.map(t => t.strategyScore || null), scores);
+});
+
+test('dialog: "Apply to all past trades" shows the summary; Apply resolves "all", Back returns', async () => {
+    const d = dialogBox([mine()]);
+    const p = d.box.fns._strategyRuleSaveDialog('Breakout', 3, 'x', { added: 1, removed: 2, addedMandatory: 1 });
+    assert.equal(d.el('strategy-version-all-count').textContent, 'all 3 trades');
+    assert.equal(d.el('strategy-version-apply').style.display, 'none');
+    d.el('strategy-version-apply-all').onclick();
+    assert.equal(d.el('strategy-version-apply-step').style.display, '');
+    assert.equal(d.el('strategy-version-choices').style.display, 'none');
+    assert.equal(d.el('strategy-version-apply').style.display, '');
+    assert.equal(d.el('strategy-version-apply').textContent, 'Apply to 3 trades');
+    assert.match(d.el('strategy-version-apply-summary').textContent,
+        /3 trades will move to the new rules: 1 rule added, 2 rules removed\. Answers for removed rules are hidden, not deleted\./);
+    assert.equal(d.el('strategy-version-apply-mandatory').style.display, '');
+    d.el('strategy-version-back').onclick();
+    assert.equal(d.el('strategy-version-apply-step').style.display, 'none');
+    assert.equal(d.el('strategy-version-choices').style.display, '');
+    d.el('strategy-version-apply-all').onclick();
+    d.el('strategy-version-apply').onclick();
+    assert.deepEqual(await p, { choice: 'all' });
+});
+
+// ── A plain save that fails ─────────────────────────────────────────────────
+
+test('a plain strategy save (no new version) that fails is undone, says so and keeps the editor open', async () => {
+    for (const saveResult of [{ ok: false }, null]) {
+        const s = mine();
+        const before = clone(s);
+        const { box, log } = formBox({ strategy: s, description: 'new words', saveResult });
+        await box.fns._strategySubmit(ev);
+        assert.deepEqual(stored(box), before);
+        assert.equal(log.dialogs.length, 0);
+        assert.equal(log.closed, 0, 'editor stays open');
+        assert.equal(log.alerts.length, 1);
+        assert.match(log.alerts[0], /could not be saved/);
+    }
+});
+
+test('a new strategy that fails to save is not added', async () => {
+    const { box, log } = formBox({ strategy: mine(), name: 'Fresh', saveResult: { ok: false } });
+    box.g.editingStrategyId = null;
+    box.g.journalData._deletedStrategyKeys = ['fresh'];
+    box.g._clearDeletedStrategyName = () => { box.g.journalData._deletedStrategyKeys = []; return true; };
+    await box.fns._strategySubmit(ev);
+    assert.equal(box.g.journalData.strategies.length, 1);
+    assert.deepEqual(box.g.journalData._deletedStrategyKeys, ['fresh'], 'deleted-name record put back');
+    assert.equal(log.closed, 0);
+    assert.match(log.alerts[0], /could not be saved/);
+});
+
+// ── A trade moved to another strategy keeps its old score ──────────────────
+
+test('New Trade: moving a trade to another strategy keeps the old score and answers', () => {
+    const f = formBox({}).box.fns;
+    const a = mine();
+    const b = mine({ id: 777, name: 'Other' });
+    const old = f.calculateStrategyScore(a, [1, 2], 50, {});
+    old.archivedRules = [{ id: 9, text: 'Gone', followed: true }];
+    old.preVersioning = { grade: 'C' };
+    const moved = f.calculateStrategyScore(b, [2], 50, { prev: old });
+    assert.equal(moved.strategyId, 777);
+    assert.deepEqual(moved.preVersioning, old.preVersioning);
+    const kept = Object.assign({}, old);
+    delete kept.preVersioning;
+    assert.deepEqual(moved.priorStrategyScores, [kept], 'score, grade, answers and archived answers kept');
+    // Re-saved on the new strategy: still kept, not doubled.
+    const again = f.calculateStrategyScore(b, [1], 50, { prev: moved });
+    assert.deepEqual(again.priorStrategyScores, moved.priorStrategyScores);
+    // Moved back: both earlier scores kept.
+    const back = f.calculateStrategyScore(a, [1], 50, { prev: again });
+    assert.deepEqual(back.priorStrategyScores.map(x => x.strategyId), [501, 777]);
+    assert.match(extractFunction(APP, '_ntBuildTrade'), /prev: _ntPrev \? _ntPrev\.strategyScore : null/);
+});
+
+test('Trade Reflection: moving a trade to another strategy keeps the old score and answers', () => {
+    const f = formBox({}).box.fns;
+    const a = mine();
+    const b = mine({ id: 777, name: 'Other' });
+    const old = f.calculateStrategyScore(a, [1, 2], 50, {});
+    old.preVersioning = { grade: 'C' };
+    // The Reflection checklist has no saved answers for the new strategy (prev null).
+    const moved = f._keepEarlierScores(f.calculateStrategyScore(b, [2], 50, { prev: null }), old);
+    assert.deepEqual(moved.preVersioning, old.preVersioning);
+    const kept = Object.assign({}, old);
+    delete kept.preVersioning;
+    assert.deepEqual(moved.priorStrategyScores, [kept]);
+    // Autosave again: the saved score is now on b, so nothing is lost or doubled.
+    const resaved = f._keepEarlierScores(f.calculateStrategyScore(b, [2], 50, { prev: null }), moved);
+    assert.deepEqual(resaved.priorStrategyScores, [kept]);
+    assert.deepEqual(resaved.preVersioning, old.preVersioning);
+    // Same strategy with prev passed through calculateStrategyScore: unchanged.
+    const same = f.calculateStrategyScore(b, [2], 50, { prev: moved });
+    assert.equal(f._keepEarlierScores(same, moved).priorStrategyScores.length, 1);
+    // A legacy score (no strategyId) passed to both is archived once, not twice.
+    const legacy = { strategyName: 'Breakout', followedRules: [1], grade: 'A' };
+    const once = f._keepEarlierScores(f.calculateStrategyScore(a, [1], 50, { prev: legacy }), legacy);
+    assert.deepEqual(once.priorStrategyScores, [legacy]);
+    assert.match(JNL, /_stampStrategyVersion\(_jnlRuleScore\(trade\.pnl\), _jnlSelectedStrategy, _prevScore\);[\s\S]{0,200}_keepEarlierScores\(trade\.strategyScore, _prevScore\);/);
 });

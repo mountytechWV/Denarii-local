@@ -95,6 +95,7 @@ function formBox(over) {
         saveToIndexedDB: async () => {
             log.idb++;
             log.keysAtSave.push(clone(vals.journalData._convertedSystemStrategyKeys || null));
+            return { ok: true };
         },
         closeStrategyEditor: () => { log.closed++; },
         updateStrategiesList: () => {},

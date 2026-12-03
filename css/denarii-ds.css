@@ -3535,6 +3535,17 @@ main.workspace > .workspace-topbar::before {
 }
 .sv-choice-desc { font-size: var(--ds-text-sm); color: var(--text-secondary); }
 .sv-error { margin: 6px 0 0; font-size: var(--ds-text-sm); color: var(--danger-text); }
+.sv-choice-caution { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.sv-choice-caution:hover { border-color: var(--danger); background: var(--danger-soft); }
+.sv-choice-caution .sv-choice-title { color: var(--danger-text); }
+.sv-warning {
+    margin: 0 0 var(--ds-space-3);
+    padding: 8px 10px;
+    font-size: var(--ds-text-sm);
+    color: var(--warning-text);
+    background: var(--warning-soft);
+    border-radius: var(--ds-radius-sm);
+}
 .modal-footer {
     margin-top: var(--ds-space-4);
     padding-top: var(--ds-space-4);

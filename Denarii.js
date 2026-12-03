@@ -199,9 +199,14 @@
                         const fileData = JSON.parse(event.target.result);
 
                         // ── Import version guards ────────────────────────────
-                        // Reject backup files from a newer export format.
-                        if (fileData.version && fileData.version > CURRENT_EXPORT_VERSION) {
-                            alert('This backup was created by a newer version of Denarii (export format v' + fileData.version + ').\n\nPlease update Denarii before importing this file.');
+                        // Reject backup files from a newer export format. Only an
+                        // encrypted backup's version is its export format; a plain
+                        // file is the journal itself, so its version is the schema,
+                        // checked below (older ones migrate on unlock). A plain
+                        // file names an export format only in exportVersion.
+                        const exportFormat = fileData.encrypted === true ? fileData.version : fileData.exportVersion;
+                        if (exportFormat && exportFormat > CURRENT_EXPORT_VERSION) {
+                            alert('This backup was created by a newer version of Denarii (export format v' + exportFormat + ').\n\nPlease update Denarii before importing this file.');
                             return;
                         }
 
@@ -1211,12 +1216,19 @@
 
             // A re-save keeps what the saved score has beyond these fields
             // (strategyVersion, archivedRules, ...) while it stays on the same
-            // strategy; preVersioning stays even when the trade moves.
+            // strategy; preVersioning and priorStrategyScores stay even when the
+            // trade moves, and the other strategy's score is appended to
+            // priorStrategyScores (as _keepEarlierScores does).
             const kept = {};
             const prev = opts.prev;
             if (prev && typeof prev === 'object') {
                 const same = String(prev.strategyId) === String(strategy.id);
-                Object.keys(prev).forEach(k => { if (same || k === 'preVersioning') kept[k] = prev[k]; });
+                Object.keys(prev).forEach(k => { if (same || k === 'preVersioning' || k === 'priorStrategyScores') kept[k] = prev[k]; });
+                const old = {};
+                Object.keys(prev).forEach(k => { if (k !== 'preVersioning' && k !== 'priorStrategyScores') old[k] = prev[k]; });
+                if (!same && Object.keys(old).length) {
+                    kept.priorStrategyScores = [].concat(Array.isArray(prev.priorStrategyScores) ? prev.priorStrategyScores : [], old);
+                }
             }
 
             return Object.assign(kept, {
@@ -1230,6 +1242,27 @@
                 allMandatoryFollowed,
                 rules
             });
+        }
+
+        // What a new score must not lose from the trade's earlier one: its
+        // preVersioning copy and priorStrategyScores, and, when the trade moved
+        // from another strategy, that score itself (answers and grade),
+        // appended to priorStrategyScores. Changes and returns score.
+        function _keepEarlierScores(score, prev) {
+            if (!score || !prev || typeof prev !== 'object' || prev === score) return score;
+            if (prev.preVersioning && !score.preVersioning) score.preVersioning = prev.preVersioning;
+            const prior = Array.isArray(prev.priorStrategyScores) ? prev.priorStrategyScores : [];
+            // Already appended by calculateStrategyScore (prev passed to it).
+            if (Array.isArray(score.priorStrategyScores) && score.priorStrategyScores.length > prior.length) return score;
+            if (String(prev.strategyId) === String(score.strategyId)) {
+                if (prior.length && !Array.isArray(score.priorStrategyScores)) score.priorStrategyScores = prior;
+                return score;
+            }
+            const old = {};
+            Object.keys(prev).forEach(k => { if (k !== 'preVersioning' && k !== 'priorStrategyScores') old[k] = prev[k]; });
+            if (Object.keys(old).length) score.priorStrategyScores = prior.concat(old);
+            else if (prior.length) score.priorStrategyScores = prior;
+            return score;
         }
 
         // The saved answers of a score for this strategy. A score saved before
@@ -1358,9 +1391,121 @@
             return '';
         }
 
-        // Resolves { choice: 'version' }, { choice: 'strategy', name } or null
-        // on Cancel. Falls back to confirm() on a page without the modal.
-        function _strategyRuleSaveDialog(name, count, suggestedName) {
+        // "Apply to all past trades": every scored trade on this strategy, on
+        // any version, moves to its current rules. Answers for rules still in
+        // them are kept; the others are appended to archivedRules; new rules
+        // are unanswered. Each move is appended to appliedFrom. Worked out on
+        // copies; trades already on the current rules come out unchanged and
+        // are left out. [{ t, after }]
+        function _applyRulesToPastTradesPlan(strategy) {
+            const copy = v => JSON.parse(JSON.stringify(v));
+            const ids = new Set();
+            (strategy.groups || []).forEach(g => (g.rules || []).forEach(r => ids.add(String(r.id))));
+            const cur = _strategyPinnedVersion(strategy, null).v;
+            const now = new Date().toISOString();
+            const out = [];
+            _strategyUsedTrades(strategy).forEach(t => {
+                const sc = t.strategyScore;
+                if (!sc || typeof sc !== 'object') return;
+                // A score kept from another strategy (moved while open) is not this one's.
+                if (sc.strategyId != null && sc.strategyId !== '' && String(sc.strategyId) !== String(strategy.id)) return;
+                const after = copy(sc);
+                if (after.strategyId == null || after.strategyId === '') after.strategyId = strategy.id;
+                let entries, answered;
+                if (Array.isArray(after.rules)) {
+                    entries = after.rules;
+                    answered = entries.filter(e => e && (e.answered || e.followed)).map(e => String(e.id));
+                } else {
+                    // Saved before snapshots: every rule of its version that
+                    // applied was answered, the followed ones are the ids.
+                    const outcome = t.pnl > 0 ? 'winner' : t.pnl < 0 ? 'loser' : 'breakeven';
+                    entries = _strategyScorePrevRules(strategy, after);
+                    answered = entries.map(e => String(e.id));
+                    _strategyRulesFor(strategy, after).forEach(g => (g.rules || []).forEach(r => {
+                        if (r.showWhen === 'always' || r.showWhen === outcome) answered.push(String(r.id));
+                    }));
+                }
+                const kept = entries.filter(e => e && ids.has(String(e.id)));
+                const gone = entries.filter(e => !(e && ids.has(String(e.id))));
+                if (gone.length) after.archivedRules = [].concat(after.archivedRules == null ? [] : after.archivedRules, gone);
+                after.rules = kept;
+                // A trade already on this version (a retry) gets no second entry.
+                const from = sc.strategyVersion != null ? Number(sc.strategyVersion) : 1;
+                if (from !== Number(cur)) {
+                    after.appliedFrom = [].concat(after.appliedFrom == null ? [] : after.appliedFrom,
+                        { fromVersion: from, toVersion: cur, at: now });
+                }
+                after.strategyVersion = cur;
+                const res = calculateStrategyScore(strategy, kept.filter(e => e.followed).map(e => e.id), t.pnl, {
+                    answered: answered.filter(id => ids.has(id)), prev: after
+                });
+                if (JSON.stringify(res) !== JSON.stringify(sc)) out.push({ t, after: res });
+            });
+            return out;
+        }
+
+        // Moves the plan's trades in journalData (memory only). undo() puts
+        // back exactly those trades' scores, like applyBatch in webull-sync.js;
+        // a trade changed again meanwhile is left alone. { total, undo }
+        function _applyRulesToPastTradesInMemory(strategy) {
+            const plan = _applyRulesToPastTradesPlan(strategy);
+            plan.forEach(p => { p.before = p.t.strategyScore; p.t.strategyScore = p.after; });
+            return {
+                total: plan.length,
+                undo: () => plan.forEach(p => { if (p.t.strategyScore === p.after) p.t.strategyScore = p.before; })
+            };
+        }
+
+        // Apply to all as one save. A failed save undoes those trades, so the
+        // journal is as it was. { total, ok }
+        async function _applyRulesToPastTrades(strategy) {
+            const applied = _applyRulesToPastTradesInMemory(strategy);
+            if (!applied.total) return { total: 0, ok: true };
+            let saved;
+            try { saved = await saveToIndexedDB(); } catch (e) { saved = { ok: false }; }
+            if (!saved || saved.ok !== true) {
+                applied.undo();
+                return { total: applied.total, ok: false };
+            }
+            return { total: applied.total, ok: true };
+        }
+
+        // After a rename (saved on its own): runs the apply, offering a retry
+        // while the save fails.
+        async function _applyRulesToPastTradesFlow(strategy) {
+            for (;;) {
+                const res = await _applyRulesToPastTrades(strategy);
+                if (res.ok) {
+                    if (res.total && typeof updateDashboard === 'function') updateDashboard();
+                    return res;
+                }
+                const msg = 'Past trades could not be saved, so ' + res.total + (res.total === 1 ? ' trade' : ' trades') +
+                    ' still ' + (res.total === 1 ? 'uses its' : 'use their') + ' earlier rules. The new version is saved. Try again?';
+                if (!confirm(msg)) return res;
+            }
+        }
+
+        // Rules added and removed (by id) between two rule sets, and how many
+        // of the added ones are mandatory.
+        function _ruleSetChanges(oldGroups, newGroups) {
+            const byId = groups => {
+                const m = {};
+                (groups || []).forEach(g => (g.rules || []).forEach(r => { m[String(r.id)] = r; }));
+                return m;
+            };
+            const a = byId(oldGroups), b = byId(newGroups);
+            const added = Object.keys(b).filter(id => !(id in a));
+            return {
+                added: added.length,
+                removed: Object.keys(a).filter(id => !(id in b)).length,
+                addedMandatory: added.filter(id => b[id].isMandatory).length
+            };
+        }
+
+        // Resolves { choice: 'version' }, { choice: 'strategy', name },
+        // { choice: 'all' } or null on Cancel. Falls back to confirm() on a
+        // page without the modal.
+        function _strategyRuleSaveDialog(name, count, suggestedName, changes) {
             const trades = count + (count === 1 ? ' trade' : ' trades');
             const title = name + ' is used on ' + trades;
             const modal = document.getElementById('strategy-version-modal');
@@ -1368,13 +1513,29 @@
             const el = id => document.getElementById(id);
             el('strategy-version-title').textContent = title;
             el('strategy-version-keep').textContent = name + ' stays exactly as it is.';
+            el('strategy-version-all-count').textContent = count === 1 ? '1 trade' : 'all ' + trades;
+            const c = changes || { added: 0, removed: 0, addedMandatory: 0 };
+            const n = (k, word) => k + ' ' + word + (k === 1 ? '' : 's');
+            el('strategy-version-apply-summary').textContent = trades + ' will move to the new rules: ' +
+                n(c.added, 'rule') + ' added, ' + n(c.removed, 'rule') + ' removed. Answers for removed rules are hidden, not deleted.';
+            const mandatory = el('strategy-version-apply-mandatory');
+            mandatory.textContent = c.addedMandatory
+                ? (c.addedMandatory === 1 ? 'The new mandatory rule' : 'The ' + c.addedMandatory + ' new mandatory rules') +
+                  ' will show as unchecked and "(unanswered)" on past trades. Until answered, ' +
+                  (c.addedMandatory === 1 ? 'it is' : 'they are') + ' left out of the score and grade and ' +
+                  (c.addedMandatory === 1 ? 'does' : 'do') + ' not count as a missed mandatory rule.'
+                : '';
+            mandatory.style.display = c.addedMandatory ? '' : 'none';
+            el('strategy-version-apply').textContent = 'Apply to ' + trades;
             const input = el('strategy-version-name');
             const error = el('strategy-version-error');
             const step = which => {
                 el('strategy-version-choices').style.display = which === 'choose' ? '' : 'none';
                 el('strategy-version-name-step').style.display = which === 'name' ? '' : 'none';
+                el('strategy-version-apply-step').style.display = which === 'apply' ? '' : 'none';
                 el('strategy-version-back').style.display = which !== 'choose' ? '' : 'none';
                 el('strategy-version-create').style.display = which === 'name' ? '' : 'none';
+                el('strategy-version-apply').style.display = which === 'apply' ? '' : 'none';
             };
             return new Promise(resolve => {
                 const finish = answer => {
@@ -1405,6 +1566,8 @@
                     input.focus();
                     input.select();
                 };
+                el('strategy-version-apply-all').onclick = () => { step('apply'); el('strategy-version-apply').focus(); };
+                el('strategy-version-apply').onclick = () => finish({ choice: 'all' });
                 el('strategy-version-back').onclick = () => { step('choose'); el('strategy-version-as-version').focus(); };
                 el('strategy-version-create').onclick = create;
                 step('choose');
@@ -1974,12 +2137,14 @@
             // version, or as a new strategy that leaves this one untouched.
             // A System conversion keeps its id, so its System rules become V1.
             let pushedVersion = false;
+            let applyToAll = false;
             if (existingStrat && _rulesChanged(existingStrat.groups, strategy.groups) === true) {
                 const used = _strategyUsedTradeCount(existingStrat);
                 if (used > 0) {
                     let suggested = rawName !== existingStrat.name ? rawName : existingStrat.name + ' (Copy)';
                     for (let n = 2; _newStrategyNameProblem(suggested); n++) suggested = existingStrat.name + ' (Copy ' + n + ')';
-                    const pick = await _strategyRuleSaveDialog(existingStrat.name, used, suggested);
+                    const pick = await _strategyRuleSaveDialog(existingStrat.name, used, suggested,
+                        _ruleSetChanges(existingStrat.groups, strategy.groups));
                     if (!pick) return;
                     if (pick.choice === 'strategy') {
                         await _saveRulesAsNewStrategy(strategy, pick.name);
@@ -1987,6 +2152,7 @@
                     }
                     _pushStrategyVersion(strategy, existingStrat);
                     pushedVersion = true;
+                    applyToAll = pick.choice === 'all';
                 } else if (Array.isArray(existingStrat.versions) && existingStrat.versions.length) {
                     // No trades use it: the current version takes the new rules.
                     const cur = existingStrat.currentVersion != null ? Number(existingStrat.currentVersion) : 1;
@@ -1997,10 +2163,16 @@
             // Asked after the choice: "Save as a new strategy" converts nothing.
             if (converting && !confirm(_systemConvertQuestion(_strategyTradeCount(existingStrat.name), existingStrat.name !== rawName))) return;
 
+            // A rename saves on its own; the trades move once it has.
+            if (applyToAll && existingStrat && existingStrat.name !== rawName) {
+                if (await _renameStrategyFlow(existingStrat, strategy, systemName)) await _applyRulesToPastTradesFlow(strategy);
+                return;
+            }
             if (existingStrat && existingStrat.name !== rawName) {
                 await _renameStrategyFlow(existingStrat, strategy, systemName);
                 return;
             }
+            const _deletedKeysBefore = journalData._deletedStrategyKeys;
             if (!existingStrat) DenariiFilters.forgetStrategyRename(rawName);
             if (!existingStrat && _clearDeletedStrategyName(rawName) && typeof _isCloudPrimarySave === 'function' && _isCloudPrimarySave()) {
                 await _saveDeletedStrategyKeysToSupabase();
@@ -2028,19 +2200,31 @@
                 if (!_csRes.success) console.warn('[CloudSave] Strategy save failed, falling back to cache.');
             }
             if (converting && systemName) _noteConvertedSystemName(systemName);
-            const _saveRes = await saveToIndexedDB();
-            // A new version that didn't save is undone: the strategy keeps its
-            // earlier rules and the editor stays open with the edits.
-            if (pushedVersion && (!_saveRes || _saveRes.ok !== true)) {
+            // Apply to all: the trades move in the same save as the new version.
+            const _applied = applyToAll ? _applyRulesToPastTradesInMemory(strategy) : null;
+            let _saveRes;
+            try { _saveRes = await saveToIndexedDB(); } catch (err) { _saveRes = { ok: false }; }
+            // A save that failed is undone: the strategy (and, for Apply to
+            // all, its trades) stay as they were and the editor stays open
+            // with the edits.
+            if (!_saveRes || _saveRes.ok !== true) {
+                if (_applied) _applied.undo();
                 journalData.strategies.splice(0, journalData.strategies.length, ..._strategiesBefore);
                 if (_convertedKeysBefore === undefined) delete journalData._convertedSystemStrategyKeys;
                 else journalData._convertedSystemStrategyKeys = _convertedKeysBefore;
-                alert('The new version could not be saved. The strategy keeps its earlier rules.');
+                if (_deletedKeysBefore === undefined) delete journalData._deletedStrategyKeys;
+                else journalData._deletedStrategyKeys = _deletedKeysBefore;
+                alert(_applied
+                    ? 'The new version could not be saved. The strategy and its past trades keep their earlier rules.'
+                    : pushedVersion
+                        ? 'The new version could not be saved. The strategy keeps its earlier rules.'
+                        : 'The strategy could not be saved. Your changes are still in the editor.');
                 return;
             }
             closeStrategyEditor();
             updateStrategiesList();
             updateStrategyDropdown();
+            if (_applied && _applied.total && typeof updateDashboard === 'function') updateDashboard();
         });
 
         // ── Strategy rename ─────────────────────────────────────────────────────

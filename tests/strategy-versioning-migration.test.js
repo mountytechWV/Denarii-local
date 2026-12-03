@@ -472,5 +472,6 @@ test('re-saving a migrated trade keeps archivedRules and preVersioning; a move k
     const moved = fns.calculateStrategyScore(jd.strategies[1], [1], 50, { prev: migrated });
     assert.deepEqual(moved.preVersioning, migrated.preVersioning);
     assert.equal('archivedRules' in moved, false, 'archived answers belong to the old strategy');
-    assert.match(JNL, /if \(_prevScore && _prevScore\.preVersioning && !trade\.strategyScore\.preVersioning\) trade\.strategyScore\.preVersioning = _prevScore\.preVersioning;/);
+    assert.deepEqual(moved.priorStrategyScores[0].archivedRules, migrated.archivedRules, 'kept with the old score');
+    assert.match(JNL, /_keepEarlierScores\(trade\.strategyScore, _prevScore\);/);
 });

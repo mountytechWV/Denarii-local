@@ -132,7 +132,7 @@ test('export then import: a trade keeps its quickNotes', async () => {
     let saved = null;
     const prompts = ['pw-12345678', 'trader'];
     const imp = sandbox(APP, ['importFromJSON'], {
-        document, decrypt, CURRENT_EXPORT_VERSION: 1, CURRENT_SCHEMA_VERSION: 2,
+        document, decrypt, CURRENT_EXPORT_VERSION: 1, CURRENT_SCHEMA_VERSION: 3,
         LEGAL_BUNDLE_VERSION: '2.0',
         FileReader: class { readAsText(text) { loading = this.onload({ target: { result: text } }); } },
         window: { showPromptModal: async () => prompts.shift() },
