@@ -385,6 +385,8 @@
         if (_jnlSelectedStrategy && !stayOpen) {
             var _prevScore = trade.strategyScore;
             trade.strategyScore = _stampStrategyVersion(_jnlRuleScore(trade.pnl), _jnlSelectedStrategy, _prevScore);
+            // The pre-versioning backup survives a move to another strategy.
+            if (_prevScore && _prevScore.preVersioning && !trade.strategyScore.preVersioning) trade.strategyScore.preVersioning = _prevScore.preVersioning;
         }
 
         trade.tradeGrade = document.getElementById('jnl-trade-grade').value;

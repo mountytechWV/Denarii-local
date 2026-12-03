@@ -104,7 +104,7 @@
         // target version number. Each migration receives journalData, mutates
         // it in place, and returns true if it changed anything.
         const APP_VERSION = 'Denarii vB.004.000';
-        const CURRENT_SCHEMA_VERSION = 2;
+        const CURRENT_SCHEMA_VERSION = 3;
         const CURRENT_EXPORT_VERSION = 1;
 
         // ── Legal bundle ─────────────────────────────────────────────────────
@@ -137,6 +137,24 @@
                     }
                 }
                 return changed;
+            },
+
+            // v3: Strategy versioning, one time. Saved rule answers outside a
+            // trade's pinned version move to archivedRules (never deleted) and
+            // the stored score is recomputed; trades answered only against old
+            // rules get a reconstructed Version 0 (-1, ...). Each changed score
+            // keeps its original in preVersioning. Everything is planned on
+            // copies first, so a throw changes nothing and unlockApp rolls back.
+            3: function migrateStrategyVersioning(data) {
+                const plan = _strategyVersioningPlan(data);
+                const strategies = data.strategies || [];
+                plan.strategies.forEach(s => {
+                    const i = strategies.findIndex(x => String(x.id) === String(s.id));
+                    if (i !== -1) strategies[i] = s;
+                });
+                plan.trades.forEach(p => { p.trade.strategyScore = p.after; });
+                console.log('[Migration v3] Strategy versioning:', _strategyVersioningSummary(plan));
+                return plan.trades.length > 0 || plan.strategies.length > 0;
             }
         };
 
@@ -1192,11 +1210,13 @@
             const grade = maxScore > 0 ? calculateGradeWithMandatory(percentage, allMandatoryFollowed).letter : null;
 
             // A re-save keeps what the saved score has beyond these fields
-            // (strategyVersion, ...) while it stays on the same strategy.
+            // (strategyVersion, archivedRules, ...) while it stays on the same
+            // strategy; preVersioning stays even when the trade moves.
             const kept = {};
             const prev = opts.prev;
-            if (prev && typeof prev === 'object' && String(prev.strategyId) === String(strategy.id)) {
-                Object.keys(prev).forEach(k => { kept[k] = prev[k]; });
+            if (prev && typeof prev === 'object') {
+                const same = String(prev.strategyId) === String(strategy.id);
+                Object.keys(prev).forEach(k => { if (same || k === 'preVersioning') kept[k] = prev[k]; });
             }
 
             return Object.assign(kept, {
@@ -1407,6 +1427,133 @@
             }
             return score;
         }
+
+        // ── Strategy versioning migration (SCHEMA_MIGRATIONS[3]) ──
+        // What the migration would change, worked out on copies: jd is not
+        // touched. { scanned, trades: [{ id, trade, before, after }],
+        // strategies: [updated copies], reconstructed, gradesChanged }
+        function _strategyVersioningPlan(jd) {
+            const copy = v => JSON.parse(JSON.stringify(v));
+            const idsOf = groups => {
+                const m = new Set();
+                (groups || []).forEach(g => (g.rules || []).forEach(r => m.add(String(r.id))));
+                return m;
+            };
+            const byId = {};
+            (jd.strategies || []).forEach(s => { if (s) byId[String(s.id)] = s; });
+            const work = {};
+            const workCopy = s => work[String(s.id)] || (work[String(s.id)] = copy(s));
+            const plan = { scanned: 0, trades: [], strategies: [], reconstructed: 0, gradesChanged: 0 };
+            const todo = [];
+            const oldSets = {}; // strategy id -> answered-id key -> trades answered only against old rules
+
+            (jd.trades || []).forEach(t => {
+                const sc = t && t.strategyScore;
+                if (!sc || typeof sc !== 'object') return;
+                plan.scanned++;
+                const s = sc.strategyId != null && sc.strategyId !== '' ? byId[String(sc.strategyId)] : null;
+                if (!s || !Array.isArray(s.groups)) return;
+                const snapshot = Array.isArray(sc.rules);
+                const pinned = idsOf(_strategyRulesFor(s, sc));
+                const entries = snapshot ? sc.rules : (sc.followedRules || []);
+                if (entries.every(e => pinned.has(String(snapshot ? e && e.id : e)))) return;
+                if (!snapshot) { todo.push({ t, s, legacy: true }); return; }
+                const answered = sc.rules.filter(e => e && e.answered);
+                const current = idsOf(s.groups);
+                if (sc.strategyVersion == null && answered.length && !answered.some(e => current.has(String(e.id)))) {
+                    const key = answered.map(e => String(e.id)).sort().join(',');
+                    const sets = oldSets[String(s.id)] || (oldSets[String(s.id)] = {});
+                    (sets[key] || (sets[key] = [])).push(t);
+                    return;
+                }
+                todo.push({ t, s, stamp: sc.strategyVersion == null ? (s.currentVersion != null ? Number(s.currentVersion) : 1) : null });
+            });
+
+            // One reconstructed version per answered rule set, numbered 0, -1, ...
+            // from the earliest trade. A set already reconstructed is reused.
+            const tradeDate = t => String(t.entryTime || t.exitTime || t.date || '');
+            Object.keys(oldSets).forEach(sid => {
+                const s = workCopy(byId[sid]);
+                if (!Array.isArray(s.versions) || !s.versions.length) {
+                    s.versions = [{ v: 1, created: s.created, groups: copy(s.groups) }];
+                    s.currentVersion = 1;
+                }
+                const keyOf = groups => Array.from(idsOf(groups)).sort().join(',');
+                let next = Math.min(1, ...s.versions.map(x => Number(x.v) || 0)) - 1;
+                Object.keys(oldSets[sid])
+                    .map(key => ({ key, trades: oldSets[sid][key].slice().sort((a, b) => tradeDate(a) < tradeDate(b) ? -1 : 1) }))
+                    .sort((a, b) => tradeDate(a.trades[0]) < tradeDate(b.trades[0]) ? -1 : 1)
+                    .forEach(set => {
+                        let version = s.versions.find(x => x.reconstructed && keyOf(x.groups) === set.key);
+                        if (!version) {
+                            const groups = [];
+                            const first = set.trades[0];
+                            first.strategyScore.rules.filter(e => e && e.answered).forEach(e => {
+                                const name = e.groupName || 'Rules';
+                                let g = groups.find(x => x.name === name);
+                                if (!g) groups.push(g = { id: 'r' + next + '-' + groups.length, name, rules: [] });
+                                const rule = { id: e.id, text: e.text || '', stars: e.stars, isMandatory: !!e.isMandatory, showWhen: e.showWhen || 'always' };
+                                if (Array.isArray(e.options) && e.options.length >= 2) rule.options = copy(e.options);
+                                g.rules.push(rule);
+                            });
+                            const d = new Date(tradeDate(first));
+                            version = { v: next--, created: isNaN(d) ? s.created : d.toISOString(), groups, reconstructed: true };
+                            s.versions.push(version);
+                            plan.reconstructed++;
+                        }
+                        set.trades.forEach(t => todo.push({ t, s: byId[sid], stamp: Number(version.v) }));
+                    });
+            });
+
+            todo.forEach(item => {
+                const t = item.t, sc = t.strategyScore;
+                const s = work[String(item.s.id)] || item.s;
+                const after = copy(sc);
+                if (!('preVersioning' in sc)) after.preVersioning = copy(sc);
+                if (item.stamp != null && sc.strategyVersion == null) after.strategyVersion = item.stamp;
+                const pinned = idsOf(_strategyRulesFor(s, after));
+                const archived = Array.isArray(after.archivedRules) ? after.archivedRules : [];
+                if (item.legacy) {
+                    // Only the ids move; the stored score never counted them.
+                    const ids = after.followedRules || [];
+                    after.followedRules = ids.filter(id => pinned.has(String(id)));
+                    after.archivedRules = archived.concat(ids.filter(id => !pinned.has(String(id))).map(id => ({
+                        id, text: 'Unknown (rule removed)', groupName: '', stars: null, isMandatory: false, showWhen: 'always', followed: true, answered: true
+                    })));
+                } else {
+                    const kept = after.rules.filter(e => e && pinned.has(String(e.id)));
+                    after.archivedRules = archived.concat(after.rules.filter(e => !(e && pinned.has(String(e.id)))));
+                    after.rules = kept;
+                    const res = calculateStrategyScore(s, kept.filter(e => e.followed).map(e => e.id), t.pnl, {
+                        answered: kept.filter(e => e.answered).map(e => e.id), prev: after
+                    });
+                    ['actualScore', 'maxScore', 'percentage', 'grade', 'allMandatoryFollowed', 'followedRules'].forEach(k => { after[k] = res[k]; });
+                    if (after.grade !== sc.grade) plan.gradesChanged++;
+                }
+                plan.trades.push({ id: t.id, trade: t, before: sc, after });
+            });
+            plan.strategies = Object.keys(work).map(id => work[id]);
+            return plan;
+        }
+
+        function _strategyVersioningSummary(plan) {
+            return { tradesScanned: plan.scanned, tradesChanged: plan.trades.length,
+                versionsReconstructed: plan.reconstructed, gradesChanged: plan.gradesChanged };
+        }
+
+        // Read-only: what the v3 migration would change for the signed-in
+        // journal. After it has run (version 3) there is normally nothing left.
+        window.denariiVersioningDryRun = function () {
+            const plan = _strategyVersioningPlan(journalData);
+            const summary = Object.assign({ alreadyDone: (Number(journalData.version) || 1) >= 3 }, _strategyVersioningSummary(plan));
+            console.log('[Denarii] Strategy versioning dry run (nothing written):', summary);
+            const rows = plan.trades.map(p => ({ trade: p.id, strategy: p.after.strategyName,
+                version: p.after.strategyVersion != null ? p.after.strategyVersion : 1,
+                archived: (p.after.archivedRules || []).length - (p.before.archivedRules || []).length,
+                grade: (p.before.grade || '—') + ' → ' + (p.after.grade || '—') }));
+            if (rows.length && console.table) console.table(rows);
+            return Object.assign(summary, { trades: rows });
+        };
 
         // "Save as a new strategy": the edited rules go to a new strategy (new
         // group and rule ids, as Duplicate does) and the open one is not saved.
