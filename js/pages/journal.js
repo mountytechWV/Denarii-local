@@ -2168,7 +2168,9 @@
         var score = _jnlRuleScore(tradePnL);
         var grade = calculateGradeWithMandatory(score.percentage, score.allMandatoryFollowed);
         var scoreEl = document.getElementById('jnl-strategy-score');
-        if (scoreEl) {
+        if (scoreEl && score.grade == null) {
+            scoreEl.innerHTML = _noStrategyGradeHtml();
+        } else if (scoreEl) {
             scoreEl.innerHTML =
                 '<span class="grade-badge grade-' + grade.class + '">' + grade.letter + '</span>' +
                 '<span style="margin-left:8px;color:var(--text-secondary);">' + score.actualScore + '/' + score.maxScore + ' points (' + score.percentage.toFixed(0) + '%)</span>' +

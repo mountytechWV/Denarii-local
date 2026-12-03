@@ -71,7 +71,7 @@ const seed = name => clone(SEEDS.find(s => s.name === name));
 // ── Save form ───────────────────────────────────────────────────────────────
 
 const HELPERS = ['normalizeStrategyName', '_isSystemStrategy', '_noteConvertedSystemName', '_systemSeedNameFor',
-    'getDemoStrategySeedList', '_strategyTradeCount', '_systemConvertQuestion'];
+    'getDemoStrategySeedList', '_tradeOnStrategy', '_strategyTradeCount', '_systemConvertQuestion'];
 
 function formBox(over) {
     const log = { cloud: [], idb: 0, closed: 0, confirms: [], renames: [], keysAtSave: [] };
@@ -145,13 +145,13 @@ test('a real change converts it: isDemoSeed false, convertedFromSystem true, own
     assert.deepEqual(log.keysAtSave, [['support bounce']], 'recorded name is in the same save');
 });
 
-test('the confirm shows the number of trades using it (case and spacing insensitive)', async () => {
+test('the confirm shows the number of trades using it (exact name, as Strategy Management counts)', async () => {
     const trades = [{ id: 1, setupType: 'Support Bounce' }, { id: 2, setupType: ' support  bounce' },
         { id: 3, setupType: 'Other' }, { id: 4, setupType: '' }];
     const { box, log } = formBox({ description: 'x', trades });
     await box.fns._strategySubmit(ev);
     assert.equal(log.confirms[0], 'This will become your strategy and will no longer receive System updates. ' +
-        'It is used by 2 trades; they will stay assigned to it. Continue?');
+        'It is used by 1 trade; they will stay assigned to it. Continue?');
 });
 
 test('the confirm with one trade and a new name says they move to the new name', async () => {

@@ -455,8 +455,9 @@
             if (t.setupType)            c.setup  = t.setupType;
             if (t.emotion)              c.emo    = t.emotion;
             // The stored grade only, not the full rule snapshot. No grade
-            // (null or 0 points) is left out.
-            if (t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) c.score = t.strategyScore.grade;
+            // (null or 0 points) is left out. A trade taken off its strategy
+            // keeps an old score: not sent.
+            if (t.setupType && t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) c.score = t.strategyScore.grade;
             // Option-specific fields
             if (t.optionType)           c.optType = t.optionType;
             if (t.strike != null)       c.strike  = t.strike;

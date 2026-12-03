@@ -145,7 +145,8 @@
             'Tags: ' + ((trade.tags && trade.tags.length) ? trade.tags.join(', ') : 'None')
         ];
 
-        if (trade.strategyScore) {
+        // A trade taken off its strategy keeps an old score: not shown
+        if (trade.setupType && trade.strategyScore) {
             var sc = trade.strategyScore;
             lines.push((sc.grade && sc.maxScore !== 0)
                 ? 'Strategy Rule Score: ' + sc.actualScore + '/' + sc.maxScore + ' (' + sc.grade + ')'
@@ -211,7 +212,8 @@
                         ' | P&L: $' + pnl.toFixed(2) +
                         ' | Setup: ' + setup;
                     if (grade) line += ' | Grade: ' + grade;
-                    var _sc = t.strategyScore;
+                    // A trade taken off its strategy keeps an old score: not shown
+                    var _sc = t.setupType ? t.strategyScore : null;
                     if (_sc && !(_sc.grade && _sc.maxScore !== 0)) {
                         line += ' | Rules: no grade';
                     } else if (_sc) {

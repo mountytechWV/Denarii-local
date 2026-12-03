@@ -27,7 +27,8 @@ const inert = new Proxy(function () {}, {
 });
 
 const APP_FNS = ['calculateStrategyScore', '_strategyScorePrevRules', '_effectiveStars',
-    'calculateGradeWithMandatory', 'renderGroupedChecklist', '_ruleChecklistView', 'getStarDisplay', 'escapeHtml'];
+    'calculateGradeWithMandatory', 'renderGroupedChecklist', '_ruleChecklistView', 'getStarDisplay', 'escapeHtml',
+    '_noStrategyGradeHtml'];
 const JNL_FNS = ['_jnlLoadStrategyRules', '_jnlMarkRuleAnswered', '_jnlUpdateRuleScore', '_jnlRuleScore'];
 
 // A rules list whose innerHTML becomes checkbox elements, like the browser.
@@ -134,7 +135,7 @@ test('a save stores a rule snapshot and keeps every existing score field', () =>
         ['answered', 'followed', 'groupName', 'id', 'isMandatory', 'showWhen', 'stars', 'text']);
 });
 
-test('a removed rule stays on the trade as Retired, even after re-saving', () => {
+test('a removed rule shows as Retired (not scored) and stays saved as it was, even after re-saving', () => {
     const s = strategy();
     const { fns } = sandbox({});
     const saved = fns.calculateStrategyScore(s, [1, 2, 3], 50);
@@ -144,20 +145,19 @@ test('a removed rule stays on the trade as Retired, even after re-saving', () =>
     const j = journal(edited, trade);
     j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
     const html = j.doc.els['jnl-rules-list'].innerHTML;
-    assert.match(html, /Retired/);
+    assert.match(html, /Retired \(not scored\)/);
     assert.match(html, /Volume/);
     assert.match(html, /disabled checked/);
 
     const resaved = j.fns._jnlRuleScore(trade.pnl);
-    const kept = resaved.rules.find(e => e.id === 2);
-    assert.equal(kept.text, 'Volume');
-    assert.equal(kept.followed, true);
-    assert.ok(resaved.followedRules.includes(2));
+    assert.deepEqual(resaved.rules.find(e => e.id === 2), saved.rules.find(e => e.id === 2));
+    assert.ok(!resaved.followedRules.includes(2));
+    assert.equal(resaved.maxScore, 3 + 6);
     assert.equal(resaved.grade, saved.grade);
-    // Saved twice more: the answer still survives.
+    // Saved twice more: the entry still survives, unchanged.
     trade.strategyScore = resaved;
     j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
-    assert.ok(j.fns._jnlRuleScore(trade.pnl).followedRules.includes(2));
+    assert.deepEqual(j.fns._jnlRuleScore(trade.pnl).rules.find(e => e.id === 2), saved.rules.find(e => e.id === 2));
 });
 
 test('a reworded rule keeps its answer and shows the old wording', () => {
@@ -206,7 +206,7 @@ test('a new rule shows unanswered on an old trade and does not lower its grade',
     assert.equal(next.maxScore, saved.maxScore + 6);
 });
 
-test('a trade saved before snapshots keeps unknown followed ids as retired', () => {
+test('a trade saved before snapshots keeps unknown followed ids as retired, unscored', () => {
     const s = strategy();
     // The pre-snapshot shape: no rules array, 99 no longer in the strategy.
     const legacy = { strategyId: s.id, strategyName: 'Breakout', followedRules: [1, 99],
@@ -220,7 +220,7 @@ test('a trade saved before snapshots keeps unknown followed ids as retired', () 
     assert.match(j.doc.els['jnl-rules-list'].innerHTML, /Unknown \(rule removed\)/);
 
     const resaved = j.fns._jnlRuleScore(trade.pnl);
-    assert.deepEqual(resaved.followedRules, [1, 99]);
+    assert.deepEqual(resaved.followedRules, [1]);
     const unknown = resaved.rules.find(e => e.id === 99);
     assert.equal(unknown.text, 'Unknown (rule removed)');
     assert.equal(unknown.followed, true);
@@ -271,4 +271,129 @@ test('answers saved for another strategy are not merged', () => {
     const score = fns.calculateStrategyScore(s, [1], 50, { prev: other });
     assert.deepEqual(score.followedRules, [1]);
     assert.equal(fns._ruleChecklistView(s, other), null);
+});
+// ── Port 8: hidden rules, no grade ──────────────────────────────────────────
+
+test('a rule changed from Always to Losers is not missed on a winning trade', () => {
+    const s = strategy();
+    const { fns } = sandbox({});
+    // Logged as a winner with the mandatory Always rule 3 answered not followed.
+    const saved = fns.calculateStrategyScore(s, [1, 2], 50);
+    assert.equal(saved.allMandatoryFollowed, false);
+    const edited = withRules(s, g => { g[0].rules[2].showWhen = 'loser'; });
+    const trade = { id: 't1', pnl: 50, setupType: 'Breakout', strategyScore: clone(saved) };
+    const before = clone(trade);
+
+    const j = journal(edited, trade);
+    j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    assert.doesNotMatch(j.doc.els['jnl-rules-list'].innerHTML, /Stop below range/);
+    assert.doesNotMatch(j.doc.els['jnl-strategy-score'].innerHTML, /Mandatory rule\(s\) not followed/);
+    const next = j.fns._jnlRuleScore(trade.pnl);
+    assert.equal(next.allMandatoryFollowed, true);
+    assert.equal(next.maxScore, 3 + 2);
+    assert.equal(next.actualScore, 3 + 2);
+    // The saved answer is kept, it just doesn't count.
+    const e3 = next.rules.find(e => e.id === 3);
+    assert.equal(e3.answered, true);
+    assert.equal(e3.followed, false);
+    assert.deepEqual(trade, before);
+
+    // Same through the shared path New Trade uses, and on a breakeven trade.
+    assert.equal(fns.calculateStrategyScore(edited, [1, 2], 50, { prev: saved }).allMandatoryFollowed, true);
+    const be = fns.calculateStrategyScore(edited, [1, 2], 0, { prev: saved });
+    assert.equal(be.allMandatoryFollowed, true);
+    assert.equal(be.maxScore, 3 + 2);
+    // On a loser it shows again and counts as missed.
+    assert.equal(fns.calculateStrategyScore(edited, [1, 2], -20, { prev: saved }).allMandatoryFollowed, false);
+});
+
+test('a visible rule scores with its current stars and mandatory, not the snapshot', () => {
+    const s = strategy();
+    const { fns } = sandbox({});
+    const saved = fns.calculateStrategyScore(s, [1, 3], 50);
+    const edited = withRules(s, g => { Object.assign(g[0].rules[1], { stars: 5, isMandatory: true }); });
+    const trade = { id: 't1', pnl: 50, setupType: 'Breakout', strategyScore: clone(saved) };
+
+    const j = journal(edited, trade);
+    j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    const next = j.fns._jnlRuleScore(trade.pnl);
+    assert.equal(next.maxScore, 3 + 6 + 6);
+    assert.equal(next.actualScore, 3 + 6);
+    assert.equal(next.allMandatoryFollowed, false);
+    const direct = fns.calculateStrategyScore(edited, [1, 3], 50, { prev: saved });
+    assert.equal(direct.maxScore, 3 + 6 + 6);
+    assert.equal(direct.allMandatoryFollowed, false);
+});
+
+test('a saved rule the strategy no longer has does not score, even a missed mandatory', () => {
+    const s = strategy();
+    const { fns } = sandbox({});
+    const saved = fns.calculateStrategyScore(s, [1, 2], 50);
+    assert.equal(saved.allMandatoryFollowed, false);
+    const edited = withRules(s, g => { g[0].rules = g[0].rules.filter(r => r.id !== 3); });
+    const next = fns.calculateStrategyScore(edited, [1, 2], 50, { prev: saved });
+    assert.equal(next.maxScore, 3 + 2);
+    assert.equal(next.actualScore, 3 + 2);
+    assert.equal(next.allMandatoryFollowed, true);
+    assert.deepEqual(next.rules.find(e => e.id === 3), saved.rules.find(e => e.id === 3));
+});
+
+test('a hidden rule is not scored, not a missed mandatory, and not in followedRules', () => {
+    const { fns } = sandbox({});
+    const s = strategy();
+    // Rule 5 (mandatory, losers only) on a winner, even ticked and saved as answered.
+    const prev = { strategyId: s.id, followedRules: [1, 5], rules: [
+        { id: 5, text: 'Cut fast', stars: 5, isMandatory: true, showWhen: 'always', followed: false, answered: true },
+    ] };
+    const score = fns.calculateStrategyScore(s, [1, 5], 50, { prev });
+    assert.deepEqual(score.followedRules, [1]);
+    assert.equal(score.maxScore, 3 + 2 + 6);
+    assert.equal(score.allMandatoryFollowed, false, 'rule 3 unticked');
+    assert.equal(fns.calculateStrategyScore(s, [1, 3, 5], 50, { prev }).allMandatoryFollowed, true);
+    assert.deepEqual(score.rules.find(e => e.id === 5), prev.rules[0], 'saved entry kept');
+});
+
+test('zero applicable rules: no grade, "No rules apply to this trade", no F', () => {
+    const s = strategy({ groups: [{ id: 1, name: 'Exit', rules: [
+        { id: 5, text: 'Cut fast', stars: 5, isMandatory: true, showWhen: 'loser' },
+    ] }] });
+    const { fns } = sandbox({});
+    const score = fns.calculateStrategyScore(s, [], 50);
+    assert.equal(score.grade, null);
+    assert.equal(score.maxScore, 0);
+    assert.equal(score.percentage, 0);
+
+    const trade = { id: 't1', pnl: 50, setupType: 'Breakout', strategyScore: { strategyId: s.id, rules: [], followedRules: [] } };
+    const j = journal(s, trade);
+    j.fns._jnlLoadStrategyRules('Breakout', trade.strategyScore);
+    assert.match(j.doc.els['jnl-rules-list'].innerHTML, /No rules apply to this trade/);
+    const shown = j.doc.els['jnl-strategy-score'].innerHTML;
+    assert.doesNotMatch(shown, /grade-badge|\bF\b|%/);
+    assert.match(shown, /—/);
+    assert.equal(j.fns._jnlRuleScore(trade.pnl).grade, null);
+
+    // Only note rules (0 stars) apply: still nothing to grade.
+    const notes = strategy({ groups: [{ id: 1, name: 'Notes', rules: [
+        { id: 8, text: 'Journal the setup', stars: 0, isMandatory: false, showWhen: 'always' },
+    ] }] });
+    const n = fns.calculateStrategyScore(notes, [8], 50);
+    assert.equal(n.grade, null);
+    assert.equal(n.maxScore, 0);
+});
+
+test('New Trade: no Always rules shows "—" and "No rules apply to this trade", never F', () => {
+    const els = {};
+    const doc = { getElementById: id => (els[id] = els[id] || { id, innerHTML: '', style: {}, checked: false }) };
+    const s = strategy({ groups: [{ id: 1, name: 'Exit', rules: [
+        { id: 5, text: 'Cut fast', stars: 5, isMandatory: true, showWhen: 'loser' },
+    ] }] });
+    const scope = { document: doc, journalData: { strategies: [s] }, selectedStrategyForTrade: null, followedRules: [] };
+    const code = ['loadStrategyRules', 'updateRuleScore', '_noStrategyGradeHtml', '_effectiveStars',
+        'calculateGradeWithMandatory', 'getStarDisplay'].map(n => extractFunction(APP, n)).join('\n');
+    const fns = new Function('scope', 'with (scope) { return (function () {\n' + code +
+        '\nreturn { loadStrategyRules };\n})(); }')(scope);
+    fns.loadStrategyRules('Breakout');
+    assert.match(els['rules-list'].innerHTML, /No rules apply to this trade/);
+    assert.match(els['strategy-score'].innerHTML, /—/);
+    assert.doesNotMatch(els['strategy-score'].innerHTML, /grade-badge|F|%/);
 });

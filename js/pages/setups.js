@@ -646,7 +646,9 @@
                     GRADES.forEach(function(g) { gradeMap[g] = { count: 0, pnl: 0, wins: 0 }; });
 
                     trades.forEach(function(t) {
-                        if (t.strategyScore && t.strategyScore.grade) {
+                        // A null grade or a 0-point score has nothing to grade: not counted
+                        // A trade taken off its strategy keeps an old score: not counted
+                        if (t.setupType && t.strategyScore && t.strategyScore.grade && t.strategyScore.maxScore !== 0) {
                             var g = t.strategyScore.grade;
                             if (gradeMap[g]) {
                                 gradeMap[g].count++;

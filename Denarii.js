@@ -904,9 +904,15 @@
             return byName ? byName.name : null;
         }
 
+        // A trade is on a strategy while its setup type names it (exactly, as
+        // Strategy Management counts). The score's strategyId never adds a
+        // trade: a trade taken off a strategy keeps its old score.
+        function _tradeOnStrategy(t, strategy) {
+            return !!t.setupType && t.setupType === strategy.name;
+        }
+
         function _strategyTradeCount(name) {
-            const key = normalizeStrategyName(name).toLowerCase();
-            return (journalData.trades || []).filter(t => t.setupType && normalizeStrategyName(t.setupType).toLowerCase() === key).length;
+            return (journalData.trades || []).filter(t => _tradeOnStrategy(t, { name })).length;
         }
 
         function _systemConvertQuestion(count, renamed) {
@@ -1058,7 +1064,7 @@
                         </label>
                     </div>
                 `;
-            }).join('');
+            }).join('') || '<div class="rule-checklist-empty" style="font-size:13px;color:var(--text-secondary);">No rules apply to this trade</div>';
 
             document.getElementById('strategy-rules-checklist').style.display = 'block';
             updateRuleScore();
@@ -1090,6 +1096,10 @@
             const percentage = maxScore > 0 ? (actualScore / maxScore * 100) : 0;
             const grade = calculateGradeWithMandatory(percentage, allMandatoryFollowed);
 
+            if (maxScore === 0) {
+                document.getElementById('strategy-score').innerHTML = _noStrategyGradeHtml();
+                return;
+            }
             document.getElementById('strategy-score').innerHTML = `
                 <span class="grade-badge grade-${grade.class}">${grade.letter}</span>
                 <span style="margin-left: 8px; color: var(--text-secondary);">
@@ -1097,6 +1107,11 @@
                 </span>
                 ${!allMandatoryFollowed ? '<br><span style="color: var(--danger); font-size: 12px;">Mandatory rule(s) not followed</span>' : ''}
             `;
+        }
+
+        // The score area when nothing is scored: no letter grade, no percentage.
+        function _noStrategyGradeHtml() {
+            return '<span class="rule-no-grade" style="color:var(--text-secondary);" title="No rules apply to this trade">—</span>';
         }
 
         function calculateGradeWithMandatory(percentage, allMandatoryFollowed) {
@@ -1130,8 +1145,11 @@
 
         // Calculate strategy score based on trade outcome (winner/loser/breakeven).
         // opts.answered: ids the user answered (omitted = every applicable rule).
-        // opts.prev: the trade's saved strategyScore. Its answers for rules not
-        // on screen (removed, or for another outcome) are kept, never dropped.
+        // opts.prev: the trade's saved strategyScore. Only the strategy's rules
+        // that apply to the outcome are shown and scored, with their current
+        // stars and mandatory setting; its other saved answers (removed, or
+        // for another outcome) are kept as they were, never dropped, and not
+        // counted. A score with nothing to score has grade null and maxScore 0.
         function calculateStrategyScore(strategy, followedRuleIds, tradePnL, opts) {
             opts = opts || {};
             const tradeOutcome = tradePnL > 0 ? 'winner' : tradePnL < 0 ? 'loser' : 'breakeven';
@@ -1140,46 +1158,46 @@
             const applies = r => r.showWhen === 'always' || r.showWhen === tradeOutcome;
 
             // One entry per applicable rule, then the saved entries not on screen
-            const rules = [];
+            const shown = [];
             const onScreen = new Set();
             strategy.groups.forEach(g => (g.rules || []).forEach(r => {
                 if (!applies(r)) return;
                 const id = String(r.id);
                 const isFollowed = followed.has(id);
                 onScreen.add(id);
-                rules.push({
+                shown.push({
                     id: r.id, text: r.text, groupName: g.name || '', stars: r.stars,
                     isMandatory: !!r.isMandatory, showWhen: r.showWhen,
                     followed: isFollowed, answered: isFollowed || !answered || answered.has(id)
                 });
             }));
+            const rules = shown.slice();
             _strategyScorePrevRules(strategy, opts.prev).forEach(e => {
                 if (!onScreen.has(String(e.id))) rules.push(e);
             });
 
-            // Answered rules for this outcome count (mandatory rules are worth 6 = stored 5 + 1 bonus);
-            // a retired rule counts with its saved stars, an unknown one not at all
+            // Answered rules on screen count (mandatory rules are worth 6 = stored 5 + 1 bonus)
             let maxScore = 0;
             let actualScore = 0;
             let allMandatoryFollowed = true;
-            rules.forEach(e => {
-                if (!e.answered || !(e.stars > 0) || !applies(e)) return;
+            shown.forEach(e => {
+                if (!e.answered || !(e.stars > 0)) return;
                 maxScore += _effectiveStars(e);
                 if (e.followed) actualScore += _effectiveStars(e);
                 else if (e.isMandatory) allMandatoryFollowed = false; // missed mandatory earns 0 — no subtraction penalty
             });
 
             const percentage = maxScore > 0 ? (actualScore / maxScore * 100) : 0;
-            const grade = calculateGradeWithMandatory(percentage, allMandatoryFollowed);
+            const grade = maxScore > 0 ? calculateGradeWithMandatory(percentage, allMandatoryFollowed).letter : null;
 
             return {
                 strategyId: strategy.id,
                 strategyName: strategy.name,
-                followedRules: rules.filter(e => e.followed).map(e => e.id),
+                followedRules: shown.filter(e => e.followed).map(e => e.id),
                 actualScore,
                 maxScore,
                 percentage,
-                grade: grade.letter,
+                grade,
                 allMandatoryFollowed,
                 rules
             };
@@ -1344,9 +1362,11 @@
                 });
                 html += '</div>';
             });
+            if (!html) html = '<div class="rule-checklist-empty" style="font-size:13px;color:var(--text-secondary);">No rules apply to this trade</div>';
+            // Saved answers for removed rules: shown for reference, kept, not scored
             if (saved && saved.retired.length) {
                 html += '<div class="rule-checklist-group rule-checklist-retired">';
-                html += '<div class="rule-checklist-group-header">Retired</div>';
+                html += '<div class="rule-checklist-group-header">Retired (not scored)</div>';
                 saved.retired.forEach(function(e) {
                     html += '<div class="rule-checklist-item">' +
                         '<input type="checkbox" disabled' + (e.followed ? ' checked' : '') + '>' +
@@ -10625,7 +10645,9 @@
                                 tbl += '<td>' + escapeHtml(t.tradeGrade || '') + '</td>';
                                 break;
                             case 'stratGrade':
-                                var sg = (t.strategyScore && t.strategyScore.grade) ? t.strategyScore.grade : '';
+                                // A score with nothing to grade (null grade or 0 points) shows a dash, never F.
+                                // A trade taken off its strategy keeps an old score: no grade shown.
+                                var sg = !t.setupType || !t.strategyScore ? '' : (t.strategyScore.grade && t.strategyScore.maxScore !== 0) ? t.strategyScore.grade : '—';
                                 tbl += '<td>' + escapeHtml(sg) + '</td>';
                                 break;
                             case 'tags':

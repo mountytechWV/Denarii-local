@@ -1011,13 +1011,26 @@
             if (dd > maxDD) maxDD = dd;
         });
 
+        // A trade's score counts while it is for the trade's current strategy:
+        // none once the trade is taken off it, nor one kept from a strategy
+        // the trade was moved off while open.
+        var _rvStrats = (typeof journalData !== 'undefined' && journalData.strategies) ? journalData.strategies : [];
+        var _rvScoreCurrent = function(t) {
+            var sc = t.strategyScore;
+            if (!sc || !t.setupType) return false;
+            if (sc.strategyId == null || sc.strategyId === '') return true;
+            var cur = _rvStrats.find(function(s) { return s.name === t.setupType; });
+            return !cur || String(cur.id) === String(sc.strategyId);
+        };
+
         // Plan adherence: average strategyScore.percentage across eligible trades
         var _planScores = [];
         var outsidePlan = 0;
         var ruleViolations = 0;
         trades.forEach(function(t) {
             if (!t.setupType) { outsidePlan++; return; }
-            if (t.strategyScore) {
+            // A score with nothing to grade (null grade or 0 points) isn't counted
+            if (_rvScoreCurrent(t) && t.strategyScore.grade && t.strategyScore.maxScore !== 0) {
                 _planScores.push(t.strategyScore.percentage || 0);
                 if (!t.strategyScore.allMandatoryFollowed) ruleViolations++;
             }
@@ -1180,33 +1193,48 @@
                 });
             });
         });
-        // A trade with a rule snapshot counts its answered, unfollowed mandatory
-        // rules as saved (a removed rule keeps its saved wording).
+        // A trade counts the mandatory rules of its pinned version that apply
+        // to its outcome and were answered not followed: from its rule
+        // snapshot, or from followedRules on a score saved before snapshots.
+        // A snapshot whose strategy is gone counts its saved entries. Until
+        // strategy versioning exists, the pinned version is the current rules.
         var _snapRuleText = {};
         {
             var violCounts = {};
             trades.forEach(function(t) {
-                if (!t.strategyScore || t.strategyScore.allMandatoryFollowed) return;
-                if (Array.isArray(t.strategyScore.rules)) {
-                    var snapOutcome = t.pnl > 0 ? 'winner' : t.pnl < 0 ? 'loser' : 'breakeven';
-                    t.strategyScore.rules.forEach(function(e) {
-                        if (!e.isMandatory || !e.answered || e.followed) return;
-                        if (e.showWhen !== 'always' && e.showWhen !== snapOutcome) return;
-                        violCounts[e.id] = (violCounts[e.id] || 0) + 1;
-                        if (e.text) _snapRuleText[e.id] = e.text;
-                    });
-                    return;
+                var sc = t.strategyScore;
+                if (!sc || sc.allMandatoryFollowed || !_rvScoreCurrent(t)) return;
+                var outcome = t.pnl > 0 ? 'winner' : t.pnl < 0 ? 'loser' : 'breakeven';
+                var strat = (sc.strategyId != null && sc.strategyId !== '' &&
+                    jdStrats.find(function(s) { return String(s.id) === String(sc.strategyId); })) ||
+                    jdStrats.find(function(s) { return s.name === t.setupType; });
+                var pinned = strat && strat.groups
+                    ? (typeof _strategyRulesFor === 'function' ? _strategyRulesFor(strat, sc) : strat.groups) : null;
+                var snap = null;
+                if (Array.isArray(sc.rules)) {
+                    if (!pinned) {
+                        sc.rules.forEach(function(e) {
+                            if (!e.isMandatory || !e.answered || e.followed) return;
+                            if (e.showWhen !== 'always' && e.showWhen !== outcome) return;
+                            violCounts[e.id] = (violCounts[e.id] || 0) + 1;
+                            if (e.text) _snapRuleText[e.id] = e.text;
+                        });
+                        return;
+                    }
+                    snap = {};
+                    sc.rules.forEach(function(e) { snap[String(e.id)] = e; });
                 }
-                var strat = jdStrats.find(function(s) { return s.name === t.setupType; });
-                if (!strat || !strat.groups) return;
-                strat.groups.forEach(function(g) {
+                if (!pinned) return;
+                pinned.forEach(function(g) {
                     (g.rules || []).forEach(function(r) {
                         if (!r.isMandatory) return;
-                        var outcome = t.pnl > 0 ? 'winner' : t.pnl < 0 ? 'loser' : 'breakeven';
                         if (r.showWhen && r.showWhen !== 'always' && r.showWhen !== outcome) return;
-                        if (t.strategyScore.followedRules.indexOf(r.id) === -1) {
-                            violCounts[r.id] = (violCounts[r.id] || 0) + 1;
-                        }
+                        var e = snap && snap[String(r.id)];
+                        var missed = snap ? !!(e && e.answered && !e.followed)
+                            : (sc.followedRules || []).map(String).indexOf(String(r.id)) === -1;
+                        if (!missed) return;
+                        violCounts[r.id] = (violCounts[r.id] || 0) + 1;
+                        if (r.text) _snapRuleText[r.id] = r.text;
                     });
                 });
             });
