@@ -144,6 +144,11 @@
 }
 :root[data-theme="harbor-light"] {
     --overlay-backdrop: rgba(44, 62, 80, 0.45);
+    /* Mid-tone surfaces: white fields on gray-blue cards; text darkened for AA */
+    --field-bg:   #FFFFFF;
+    --text-muted: #4A5B6B;
+    --info-text:  #2D5A69;
+    --topbar-bg:  #EFF2F6;
     --sidebar-bg:               linear-gradient(180deg, #8FA6B5 0%, #97AEBB 100%);
     --sidebar-text:             #2C3E50;
     --sidebar-text-hover:       #1E3344;

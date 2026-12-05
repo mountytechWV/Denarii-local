@@ -75,16 +75,16 @@
 }
         /* ── HARBOR LIGHT ── */
         [data-theme="harbor-light"] {
-            --bg-primary:    #E8ECF1;
-            --bg-secondary:  #D9DFE8;
-            --bg-card:       #EFF2F6;
-            --bg-tertiary:   #CDD5DF;
+            --bg-primary:    #C9D2DC;
+            --bg-secondary:  #CCD4DE;
+            --bg-card:       #D9DFE8;
+            --bg-tertiary:   #C0CAD5;
             --text-primary:  #2C3E50;
-            --text-secondary:#6B7D8E;
-            --border:        #B5C1CC;
+            --text-secondary:#435465;
+            --border:        #A8B5C1;
             --primary:       #4A8B9F;
-            --success:       #3B9E7C;
-            --danger:        #C9605A;
+            --success:       #26644F;
+            --danger:        #9C3933;
             --warning:       #D4976A;
             --login-grad-a:  #4A8B9F;
             --login-grad-b:  #D4976A;
@@ -93,14 +93,14 @@
             --on-primary: #111111;
             --on-primary-hover: #FFFFFF;
 
-            --on-success: #111111;
-            --on-danger: #111111;
+            --on-success: #FFFFFF;
+            --on-danger: #FFFFFF;
             --input-color-scheme: light;
             --shadow-press: inset 0 1px 2px rgba(44,62,80,0.30);
             --shadow-sm: 0 1px 2px rgba(44,62,80,0.22), 0 2px 6px rgba(44,62,80,0.12);
             --shadow-md: 0 1px 3px rgba(44,62,80,0.22), 0 8px 20px rgba(44,62,80,0.20);
             --shadow-lg: 0 2px 4px rgba(44,62,80,0.22), 0 16px 36px rgba(44,62,80,0.24);
-            --card-bg: #FAFBFD;
+            --card-bg: #D9DFE8;
             --card-border: #A3B2BF;
             --card-edge: inset 0 1px 0 rgba(255,255,255,0.85);
         }
@@ -1162,11 +1162,18 @@
         .theme-toggle-btn .theme-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
 
         /* ── HARBOR LIGHT overrides ── */
-        [data-theme="harbor-light"] input, [data-theme="harbor-light"] select, [data-theme="harbor-light"] textarea { background: var(--bg-secondary); color: var(--text-primary); border-color: var(--border); }
+        [data-theme="harbor-light"] input, [data-theme="harbor-light"] select, [data-theme="harbor-light"] textarea { background: var(--field-bg); color: var(--text-primary); border-color: #8394A4; }
+        /* Locked fields (Trade Reflection before Unlock Fields): white with a faint tint and muted text */
+        [data-theme="harbor-light"] :is(input, select, textarea):disabled { background: #E6EAF0; color: #5A6B7B; -webkit-text-fill-color: #5A6B7B; border-color: #A8B5C1; opacity: 1; }
+        /* Filter-bar and standalone pickers set their own surface; keep them white like other fields */
+        [data-theme="harbor-light"] .snap-sel,
+        [data-theme="harbor-light"] .snap-sym-input,
+        [data-theme="harbor-light"] .snap-filter-bar :is(.snap-sel, .snap-sym-input, input[type="date"]),
+        [data-theme="harbor-light"] .ai-filter-bar :is(input.ai-filter-search, select.snap-sel, select.ai-filter-select) { background: var(--field-bg); border-color: #8394A4; }
         [data-theme="harbor-light"] .trade-item:hover { background: rgba(74,139,159,0.08); }
         [data-theme="harbor-light"] tr:hover { background: rgba(74,139,159,0.05); }
         [data-theme="harbor-light"] thead { background: var(--bg-secondary); }
-        [data-theme="harbor-light"] .alert-info { background: rgba(74,139,159,0.10); color: #356878; }
+        [data-theme="harbor-light"] .alert-info { background: rgba(74,139,159,0.10); color: #2D5A69; }
         [data-theme="harbor-light"] .alert-success { background: rgba(59,158,124,0.10); color: #2A7A5E; }
         [data-theme="harbor-light"] .alert-warning { background: rgba(212,151,106,0.12); color: #8B5E30; }
         [data-theme="harbor-light"] .alert-danger { background: rgba(201,96,90,0.10); color: #923E38; }
@@ -1202,13 +1209,13 @@
         [data-theme="harbor-light"] .sidebar-profile-btn { color: rgba(255,255,255,0.85); }
         [data-theme="harbor-light"] .sidebar-profile-btn:hover { background: var(--sidebar-hover-bg); }
         [data-theme="harbor-light"] .workspace-topbar {
-            background: var(--bg-card);
+            background: #EFF2F6;
             border: 1px solid var(--border);
             box-shadow: 0 8px 28px rgba(44,62,80,0.08);
         }
         [data-theme="harbor-light"] .workspace-page-subtitle { color: #4A5C6C; }
         [data-theme="harbor-light"] .modal-content {
-            background: #E4E9EF;
+            background: #D9DFE8;
             border: 1px solid #B5C1CC;
             box-shadow: 0 24px 64px rgba(44,62,80,0.18);
         }
