@@ -369,19 +369,32 @@
             }
         }
 
-        var profitTargets = _getRowData('jnl-plan-rows', 'target-price', 'target-qty');
-        var stopLosses    = _getRowData('jnl-stop-loss-rows',     'stop-price',   'stop-qty');
-        trade.profitTargets = profitTargets;
-        trade.stopLosses    = stopLosses;
+        // Targets and stops share the Planned Levels rows. If that container
+        // is missing, keep the stored levels and plan metrics rather than
+        // saving empty ones.
+        var _planRowsPresent = !!document.getElementById('jnl-plan-rows');
+        var profitTargets, stopLosses;
+        if (_planRowsPresent) {
+            profitTargets = _getRowData('jnl-plan-rows', 'target-price', 'target-qty');
+            stopLosses    = _getRowData('jnl-plan-rows', 'stop-price',   'stop-qty');
+            trade.profitTargets = profitTargets;
+            trade.stopLosses    = stopLosses;
+        } else {
+            console.warn('Trade Reflection: jnl-plan-rows not found; keeping saved targets and stops.');
+            profitTargets = trade.profitTargets || [];
+            stopLosses    = trade.stopLosses || [];
+        }
 
         if (!stayOpen) {
             var m = _computeTradeMetrics(trade.entryPrice, trade.exitPrice, trade.quantity, trade.type, trade.commissionFees, profitTargets, stopLosses, trade.assetType);
             trade.drawdown          = m.drawdown;
             trade.runup             = m.runup;
-            trade.initialTarget     = m.initialTarget;
-            trade.tradeRisk         = m.tradeRisk;
-            trade.plannedRMultiple  = m.plannedRMultiple;
-            trade.realizedRMultiple = m.realizedRMultiple;
+            if (_planRowsPresent) {
+                trade.initialTarget     = m.initialTarget;
+                trade.tradeRisk         = m.tradeRisk;
+                trade.plannedRMultiple  = m.plannedRMultiple;
+                trade.realizedRMultiple = m.realizedRMultiple;
+            }
         }
 
         if (_jnlSelectedStrategy && !stayOpen) {
@@ -1015,10 +1028,10 @@
             _notesEl.addEventListener('blur', _jnlFlushCommit);
         }
         // Other protected fields: Trade Grade (hidden input),
-        // Strategy select, and the dynamic tag / target / stop row containers.
+        // Strategy select, and the dynamic tag / Planned Levels row containers.
         // Use event delegation on containers to cover dynamically added rows.
         ['jnl-trade-grade', 'jnl-setup-type',
-         'jnl-tag-rows', 'jnl-profit-target-rows', 'jnl-stop-loss-rows',
+         'jnl-tag-rows', 'jnl-plan-rows',
          'jnl-grade-pills',
          // Core trade fields (covered by draft protection):
          'jnl-symbol', 'jnl-asset-type', 'jnl-trade-type',
@@ -1914,7 +1927,7 @@
             (document.getElementById('jnl-trade-type') || {}).value || 'long',
             _sfId('jnl-commission-fees') || 0,
             _getRowData('jnl-plan-rows', 'target-price', 'target-qty'),
-            _getRowData('jnl-stop-loss-rows',     'stop-price',   'stop-qty'),
+            _getRowData('jnl-plan-rows', 'stop-price',   'stop-qty'),
             (document.getElementById('jnl-asset-type') || {}).value || 'stock'
         );
         // A trade still open in storage has no realized metrics yet; an
