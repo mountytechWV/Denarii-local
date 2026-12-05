@@ -1339,11 +1339,11 @@ main.workspace > .workspace-topbar::before {
 }
 :is(#plan-rows, #jnl-plan-rows) input { width: 100%; min-width: 0; }
 /* Header, Stop row and target rows share one grid:
-   row label | Price | Qty | R / Risk | remove. */
+   row label | Price | Qty | R / Risk | Total $ | % | remove. */
 :is(#plan-rows, #jnl-plan-rows) {
     --plan-label-w: 44px;
     --plan-gap: var(--ds-space-2);
-    --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 128px var(--ds-control-h-sm);
+    --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 112px 92px 64px var(--ds-control-h-sm);
 }
 :is(#plan-rows, #jnl-plan-rows) :is(.plan-grid-head, .plan-stop-line, .plan-row) {
     display: grid;
@@ -1368,7 +1368,7 @@ main.workspace > .workspace-topbar::before {
 :is(#trade-form, #journal-editor-form) :is(#plan-rows, #jnl-plan-rows) .plan-stop-label { color: var(--danger); }
 :is(#trade-form, #journal-editor-form) :is(#plan-rows, #jnl-plan-rows) .plan-row-label { color: var(--success); }
 :is(#plan-rows, #jnl-plan-rows) .plan-stop-qty { padding-left: 12px; color: var(--text-muted); }
-:is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr) {
+:is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr, .plan-total, .plan-pct) {
     font-size: var(--ds-text-sm);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1376,7 +1376,7 @@ main.workspace > .workspace-topbar::before {
     text-overflow: ellipsis;
 }
 :is(#plan-rows, #jnl-plan-rows) .plan-stop-risk { color: var(--text-secondary); }
-:is(#plan-rows, #jnl-plan-rows) .plan-rr { font-weight: var(--ds-weight-semibold); }
+:is(#plan-rows, #jnl-plan-rows) :is(.plan-rr, .plan-total, .plan-pct) { font-weight: var(--ds-weight-semibold); }
 :is(#plan-rows, #jnl-plan-rows) .plan-target-rows { margin-top: var(--plan-gap); }
 :is(#plan-rows, #jnl-plan-rows) .plan-row { margin-bottom: var(--plan-gap); }
 :is(#plan-rows, #jnl-plan-rows) .plan-stops-note {
@@ -1384,7 +1384,14 @@ main.workspace > .workspace-topbar::before {
     font-size: var(--ds-text-xs);
     color: var(--text-muted);
 }
-/* + Add target under the Price column; Planned R right-aligned on the same line. */
+/* Wrong-side hints under the Stop row and under the last target (display only). */
+:is(#plan-rows, #jnl-plan-rows) .plan-side-hint {
+    margin: 4px 0 0 calc(var(--plan-label-w) + var(--plan-gap));
+    font-size: var(--ds-text-xs);
+    color: var(--danger);
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-target-side-hint { margin-top: 0; margin-bottom: var(--plan-gap); }
+/* + Add target under the Price column, then Targets coverage; Planned reward and Planned R right-aligned on the same line. */
 :is(#plan-rows, #jnl-plan-rows) .plan-foot {
     display: flex;
     align-items: center;
@@ -1409,6 +1416,17 @@ main.workspace > .workspace-topbar::before {
     border-color: var(--border-strong);
     transform: none;
 }
+/* Targets: X / Y shares. Danger + bold when the target Qtys don't add up to Quantity. */
+:is(#plan-rows, #jnl-plan-rows) .plan-coverage {
+    font-size: var(--ds-text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-coverage.plan-coverage-off {
+    color: var(--danger);
+    font-weight: var(--ds-weight-bold);
+}
 :is(#plan-rows, #jnl-plan-rows) .plan-summary {
     margin-left: auto;
     font-size: var(--ds-text-base);
@@ -1427,23 +1445,23 @@ main.workspace > .workspace-topbar::before {
     font-size: var(--ds-text-xs);
     color: var(--text-muted);
 }
-/* Narrow cards: tighter label and R / Risk columns, still one line per row. */
+/* Narrow cards: tighter label and number columns, still one line per row. */
 @media (max-width: 480px) {
     :is(#plan-rows, #jnl-plan-rows) {
         --plan-label-w: 36px;
         --plan-gap: 6px;
-        --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 96px var(--ds-control-h-sm);
+        --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 96px 80px 56px var(--ds-control-h-sm);
     }
-    :is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr) { font-size: var(--ds-text-xs); }
+    :is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr, .plan-total, .plan-pct) { font-size: var(--ds-text-xs); }
 }
-/* Really small screens: R / Risk may wrap to two lines. */
+/* Really small screens: R / Risk and Total $ may wrap to two lines. */
 @media (max-width: 360px) {
     :is(#plan-rows, #jnl-plan-rows) {
         --plan-label-w: 32px;
         --plan-gap: 4px;
-        --plan-cols: var(--plan-label-w) minmax(0, 1fr) minmax(0, 52px) 72px var(--ds-control-h-sm);
+        --plan-cols: var(--plan-label-w) minmax(0, 1fr) minmax(0, 44px) 60px 56px 48px var(--ds-control-h-sm);
     }
-    :is(#plan-rows, #jnl-plan-rows) .plan-stop-risk { white-space: normal; }
+    :is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-total) { white-space: normal; }
 }
 
 /* Label/value stat list: planned figures down the left, realized down the right. */

@@ -210,13 +210,6 @@ test('A2 layout: one grid head, Stop row with a display-only qty, "+ Add target"
     assert.match(extractFunction(APP, '_recalcPlanRowRR'), /rr\.toFixed\(2\) \+ 'R'/);
 });
 
-test('A3 / B5 / B6 pieces are not in this batch', () => {
-    for (const name of ['_planLevelTotals', '_setPlanCell', '_fmtPlanMoney', '_fmtPlanPct']) {
-        assert.ok(!APP.includes('function ' + name + '('), name);
-    }
-    for (const cls of ['plan-total', 'plan-pct', 'plan-reward']) assert.ok(!APP.includes(cls), cls);
-});
-
 // ── 4. Round trips through the real builder ─────────────────────────────────
 // A tiny DOM: enough HTML parsing for the Planned Levels markup, class / id
 // selectors, closest, and bubbling input events.
@@ -236,6 +229,11 @@ class FakeEl {
         this.classList = {
             add: c => { if (!self.classList.contains(c)) self.attrs.class = (self.className + ' ' + c).trim(); },
             contains: c => self.className.split(/\s+/).includes(c),
+            toggle: (c, on) => {
+                const has = self.classList.contains(c);
+                if (on && !has) self.classList.add(c);
+                if (!on && has) self.attrs.class = self.className.split(/\s+/).filter(x => x !== c).join(' ');
+            },
         };
     }
     get id() { return this.attrs.id || ''; }
@@ -254,8 +252,12 @@ class FakeEl {
     matches(sel) { return sel[0] === '#' ? this.id === sel.slice(1) : this.classList.contains(sel.slice(1)); }
     closest(sel) { for (let e = this; e; e = e.parentNode) if (e.matches(sel)) return e; return null; }
     querySelectorAll(sel) {
+        // '.a .b' (one descendant step) or a single class / id selector.
+        const parts = sel.split(' ');
+        const last = parts[parts.length - 1];
+        const ok = c => c.matches(last) && (parts.length === 1 || (c.parentNode && c.parentNode.closest(parts[0])));
         const out = [];
-        const walk = e => e.children.forEach(c => { if (c.matches(sel)) out.push(c); walk(c); });
+        const walk = e => e.children.forEach(c => { if (ok(c)) out.push(c); walk(c); });
         walk(this);
         return out;
     }
@@ -292,7 +294,7 @@ function planDom() {
     const body = new FakeEl('body');
     body.innerHTML =
         '<div id="trade-form"><input id="entry-price"><input id="trade-type"><input id="asset-type"><div id="plan-rows"></div></div>' +
-        '<div id="journal-editor-card"><input id="jnl-entry-price"><input id="jnl-trade-type"><input id="jnl-asset-type"><div id="jnl-plan-rows"></div></div>';
+        '<div id="journal-editor-card"><input id="jnl-entry-price"><input id="jnl-quantity"><input id="jnl-trade-type"><input id="jnl-asset-type"><div id="jnl-plan-rows"></div></div>';
     const document = {
         body,
         getElementById: id => body.querySelector('#' + id),
@@ -305,7 +307,8 @@ function planDom() {
     const recalcs = { nt: 0, jnl: 0 };
     const fns = load(['_planSection', '_makePlanTargetRow', '_planContext', '_recalcPlanRowRR', '_recalcAllPlanRowRR',
         '_renderPlanSummary', '_renderPlanStopsNote', '_syncPlanRows', '_planEdited', '_getRecalcFn', 'addPlanRow',
-        'removePlanRow', '_rehydratePlanRows', '_getPlanStops', '_getRowData', '_sf', '_sfId', '_contractMultiplier'], {
+        'removePlanRow', '_rehydratePlanRows', '_getPlanStops', '_getRowData', '_sf', '_sfId', '_contractMultiplier',
+        '_planLevelTotals', '_planRewardTotal', '_planCoverage', '_planWrongSide', '_fmtPlanMoney', '_fmtPlanPct', '_setPlanCell'], {
         document, Event,
         _recalcNewMetrics: () => { recalcs.nt++; },
         _jnlRecalcMetrics: () => { recalcs.jnl++; },
@@ -422,6 +425,29 @@ test('row R and Planned R summary render from the metrics', () => {
     fns._renderPlanSummary('jnl-plan-rows', metrics([{ price: 110, qty: 50 }, { price: 120, qty: null }], [{ price: 95 }]));
     assert.match(box.querySelector('.plan-summary-label').textContent, /^Planned R:?$/);
     assert.equal(box.querySelector('.plan-qty-hint').style.display, '');
+});
+
+test('wrong-side hint and coverage update live in the real builder', () => {
+    const { fns, c, document } = planDom();
+    document.getElementById('jnl-quantity').value = '91';
+    fns._rehydratePlanRows('jnl-plan-rows', [{ price: 225, qty: 46 }, { price: 240, qty: 25 }], [{ price: 220, qty: null }]);
+    const box = c('jnl-plan-rows');
+    const hint = box.querySelector('.plan-stop-side-hint');
+    const m = () => metrics(fns._getRowData('jnl-plan-rows', 'target-price', 'target-qty'), fns._getPlanStops('jnl-plan-rows'));
+    fns._renderPlanSummary('jnl-plan-rows', m());
+    assert.equal(hint.textContent, 'For a long, the stop should be below entry.');
+    assert.equal(hint.style.display, '');
+    assert.equal(box.querySelector('.plan-target-side-hint').style.display, 'none');
+    const cov = box.querySelector('.plan-coverage');
+    assert.equal(cov.textContent, 'Targets: 71 / 91 shares');
+    assert.ok(cov.classList.contains('plan-coverage-off'));
+    box.querySelector('.plan-stop-price').value = '95';
+    box.querySelectorAll('.plan-row')[1].querySelector('.target-qty').value = '45';
+    fns._renderPlanSummary('jnl-plan-rows', m());
+    assert.equal(hint.style.display, 'none');
+    assert.equal(cov.textContent, 'Targets: 91 / 91 shares');
+    assert.ok(!cov.classList.contains('plan-coverage-off'));
+    assert.deepEqual(fns._getPlanStops('jnl-plan-rows'), [{ price: 95, qty: null }], 'stop Qty display (91) never saved');
 });
 
 test('New Trade: an added or removed target saves the draft and marks the form dirty', () => {

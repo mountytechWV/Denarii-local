@@ -3935,18 +3935,24 @@
             if (!c.querySelector('.plan-target-rows')) {
                 c.classList.add('plan-levels');
                 c.innerHTML =
-                    '<div class="plan-grid-head"><span></span><span>Price</span><span>Qty</span><span>R / Risk</span><span></span></div>' +
+                    '<div class="plan-grid-head"><span></span><span>Price</span><span>Qty</span><span>R / Risk</span><span>Total $</span><span>%</span><span></span></div>' +
                     '<div class="plan-stop-line">' +
                     '<label class="plan-stop-label" for="' + containerId + '-stop">Stop</label>' +
                     '<input type="number" class="plan-stop-price" id="' + containerId + '-stop" placeholder="Stop" step="0.01">' +
                     '<span class="plan-stop-qty" aria-hidden="true">—</span>' +
                     '<span class="plan-stop-risk">—</span>' +
+                    '<span class="plan-total plan-stop-total">—</span>' +
+                    '<span class="plan-pct plan-stop-pct">—</span>' +
                     '<span></span>' +
                     '</div>' +
+                    '<div class="plan-side-hint plan-stop-side-hint" style="display:none;"></div>' +
                     '<div class="plan-stops-note" style="display:none;"></div>' +
                     '<div class="plan-target-rows"></div>' +
+                    '<div class="plan-side-hint plan-target-side-hint" style="display:none;"></div>' +
                     '<div class="plan-foot">' +
                     '<button type="button" class="btn btn-small plan-add-target" onclick="addPlanRow(\'' + containerId + '\')">+ Add target</button>' +
+                    '<span class="plan-coverage" style="display:none;"></span>' +
+                    '<div class="plan-summary plan-reward"><span class="plan-reward-label">Planned reward</span> <span class="plan-reward-value">—</span></div>' +
                     '<div class="plan-summary"><span class="plan-summary-label">Planned R</span> <span class="plan-summary-value">—</span></div>' +
                     '</div>' +
                     '<div class="plan-qty-hint" style="display:none;">Add Qty to each target for a blended R.</div>';
@@ -3963,6 +3969,8 @@
                 '<input type="number" class="target-price" placeholder="Price" step="0.01" aria-label="Target price">' +
                 '<input type="number" class="target-qty" placeholder="Qty" step="1" min="0" aria-label="Target qty">' +
                 '<span class="plan-rr">—</span>' +
+                '<span class="plan-total">—</span>' +
+                '<span class="plan-pct">—</span>' +
                 '<button type="button" class="btn btn-small plan-remove-btn" onclick="removePlanRow(this)" aria-label="Remove target" ' +
                 'style="background:var(--danger);color:var(--on-danger);">×</button>';
             if (targetPrice != null && targetPrice !== '') div.querySelector('.target-price').value = targetPrice;
@@ -3981,9 +3989,77 @@
             var p = el.closest('#jnl-plan-rows') ? 'jnl-' : '';
             return {
                 entry: _sfId(p + 'entry-price'),
+                qty: _sfId(p + 'quantity'),
                 side: (document.getElementById(p + 'trade-type') || {}).value || 'long',
                 assetType: (document.getElementById(p + 'asset-type') || {}).value || 'stock'
             };
+        }
+
+        // Total $ and % for one level (stop or target) against entry; positive
+        // is in the trade's favour. Total is null without a Qty > 0.
+        function _planLevelTotals(entry, price, qty, side, assetType) {
+            if (!entry || price == null) return { total: null, pct: null };
+            var move = (price - entry) * (side === 'short' ? -1 : 1);
+            return {
+                total: qty ? move * qty * _contractMultiplier(assetType) : null,
+                pct: move / entry * 100
+            };
+        }
+
+        // Planned reward: sum of target Total $ over rows with a price and Qty.
+        function _planRewardTotal(entry, targets, side, assetType) {
+            var sum = null;
+            (targets || []).forEach(function (t) {
+                var v = _planLevelTotals(entry, t && t.price, t && t.qty, side, assetType).total;
+                if (v != null) sum = (sum || 0) + v;
+            });
+            return sum;
+        }
+
+        // Footer "Targets: X / Y shares": sum of target Qtys against the
+        // trade's Quantity. Null (hidden) without a Quantity or any target Qty.
+        function _planCoverage(targetQtys, qty, assetType) {
+            var sum = 0, any = false;
+            (targetQtys || []).forEach(function (q) { if (q > 0) { sum += q; any = true; } });
+            if (!(qty > 0) || !any) return null;
+            sum = Math.round(sum * 10000) / 10000;
+            return {
+                text: 'Targets: ' + sum + ' / ' + qty + (assetType === 'option' ? ' contracts' : ' shares'),
+                mismatch: sum !== qty
+            };
+        }
+
+        // Wrong-side hints (display only, never block a save): a stop or any
+        // priced target on the wrong side of entry for the trade's Side.
+        function _planWrongSide(entry, stop, targetPrices, side) {
+            var short = side === 'short';
+            if (entry == null) return { stop: '', target: '' };
+            var badStop = stop != null && (short ? stop <= entry : stop >= entry);
+            var badTarget = (targetPrices || []).some(function (p) { return p != null && (short ? p >= entry : p <= entry); });
+            return {
+                stop: badStop ? (short ? 'For a short, the stop should be above entry.' : 'For a long, the stop should be below entry.') : '',
+                target: badTarget ? (short ? 'For a short, targets should be below entry.' : 'For a long, targets should be above entry.') : ''
+            };
+        }
+
+        // Signed money for the Planned Levels cells only: -$306.67, +$1,058.33.
+        function _fmtPlanMoney(v) {
+            var r = Math.round(v * 100) / 100;
+            var abs = Math.abs(r).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            return (r < 0 ? '-' : r > 0 ? '+' : '') + '$' + abs;
+        }
+
+        function _fmtPlanPct(v) {
+            var r = Math.round(v * 100) / 100;
+            return (r < 0 ? '-' : r > 0 ? '+' : '') + Math.abs(r).toFixed(2) + '%';
+        }
+
+        // Fill a Total $ or % cell: danger against the trade, success for it.
+        function _setPlanCell(el, v, fmt) {
+            if (!el) return;
+            if (v == null || !isFinite(v)) { el.textContent = '—'; el.style.color = 'var(--text-muted)'; return; }
+            el.textContent = fmt(v);
+            el.style.color = Math.round(v * 100) < 0 ? 'var(--danger)' : 'var(--success)';
         }
 
         // Compute and display R for one target row, against the single stop.
@@ -3995,6 +4071,9 @@
             var sl = c ? _sf(c.querySelector('.plan-stop-price')) : null;
             var ctx = _planContext(rowEl);
             var entry = ctx.entry, side = ctx.side;
+            var lv = _planLevelTotals(entry, tp, _sf(rowEl.querySelector('.target-qty')), side, ctx.assetType);
+            _setPlanCell(rowEl.querySelector('.plan-total'), lv.total, _fmtPlanMoney);
+            _setPlanCell(rowEl.querySelector('.plan-pct'), lv.pct, _fmtPlanPct);
             if (tp == null || sl == null || entry == null) { rrSpan.textContent = '—'; rrSpan.style.color = 'var(--text-secondary)'; return; }
             var risk = side === 'long' ? entry - sl : sl - entry;
             var reward = side === 'long' ? tp - entry : entry - tp;
@@ -4017,6 +4096,12 @@
             riskEl.textContent = (risk != null && risk > 0)
                 ? '$' + (risk * _contractMultiplier(ctx.assetType)).toFixed(2) + (ctx.assetType === 'option' ? ' / contract' : ' / share')
                 : '—';
+            // Stop Qty shows the trade's Quantity (display only; never saved).
+            var qtyEl = c.querySelector('.plan-stop-qty');
+            if (qtyEl) qtyEl.textContent = ctx.qty != null ? String(ctx.qty) : '—';
+            var lv = _planLevelTotals(ctx.entry, sl, ctx.qty, ctx.side, ctx.assetType);
+            _setPlanCell(c.querySelector('.plan-stop-total'), lv.total, _fmtPlanMoney);
+            _setPlanCell(c.querySelector('.plan-stop-pct'), lv.pct, _fmtPlanPct);
         }
 
         // Row R, Risk, and the Planned R line under the targets.
@@ -4030,6 +4115,25 @@
             if (label) label.textContent = m && m.plannedRBlended ? 'Planned R (blended)' : 'Planned R';
             if (val) val.textContent = m && m.plannedRMultiple != null ? m.plannedRMultiple.toFixed(2) + 'R' : '—';
             if (hint) hint.style.display = m && m.plannedRNeedsQty ? '' : 'none';
+            var ctx = _planContext(c);
+            _setPlanCell(c.querySelector('.plan-reward-value'),
+                _planRewardTotal(ctx.entry, _getRowData(containerId, 'target-price', 'target-qty'), ctx.side, ctx.assetType),
+                _fmtPlanMoney);
+            var covEl = c.querySelector('.plan-coverage');
+            if (covEl) {
+                var cov = _planCoverage(Array.prototype.map.call(c.querySelectorAll('.plan-row .target-qty'), _sf), ctx.qty, ctx.assetType);
+                covEl.style.display = cov ? '' : 'none';
+                covEl.textContent = cov ? cov.text : '';
+                covEl.classList.toggle('plan-coverage-off', !!(cov && cov.mismatch));
+            }
+            var ws = _planWrongSide(ctx.entry, _sf(c.querySelector('.plan-stop-price')),
+                Array.prototype.map.call(c.querySelectorAll('.plan-row .target-price'), _sf), ctx.side);
+            [['.plan-stop-side-hint', ws.stop], ['.plan-target-side-hint', ws.target]].forEach(function (h) {
+                var el = c.querySelector(h[0]);
+                if (!el) return;
+                el.textContent = h[1];
+                el.style.display = h[1] ? '' : 'none';
+            });
         }
 
         // Older trades can hold more than one stop; only the first is used.
