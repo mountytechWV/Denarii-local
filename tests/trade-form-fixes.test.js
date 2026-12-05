@@ -85,7 +85,7 @@ test('delete: closed trade message and delete are unchanged', async () => {
     assert.deepEqual(win.calls.cloudDeletes, [1]);
     const loss = delHarness({ id: 1, symbol: 'ZZTESTB', pnl: -3 });
     await loss.fns.deleteTrade(1);
-    assert.equal(loss.calls.confirms[0], 'Delete ZZTESTB trade ($-3.00)? This cannot be undone.');
+    assert.equal(loss.calls.confirms[0], 'Delete ZZTESTB trade (-$3.00)? This cannot be undone.');
 });
 
 // ── B. New Trade fill rows ─────────────────────────────────────────────────

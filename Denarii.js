@@ -4600,7 +4600,7 @@
             function _fmtPnl(v) {
                 if (v == null) return '--';
                 // Same format as the trades table P&L column.
-                return (v >= 0 ? '+' : '-') + '$' + Math.abs(v).toFixed(2);
+                return (v > 0 ? '+' : v < 0 ? '-' : '') + '$' + Math.abs(v).toFixed(2);
             }
             function _pnlColor(v) {
                 if (v == null) return 'var(--text-primary)';
@@ -6025,7 +6025,7 @@
                 totPnl += pnl;
                 anyDone = true;
                 setCell(posEl, m.posPct(q, totQ));
-                setCell(pnlEl, (pnl >= 0 ? '+' : '') + '$' + pnl.toFixed(2), color);
+                setCell(pnlEl, (pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2), color);
                 setCell(gainEl, pct == null ? '--' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%', color);
             });
             var t = m.totals(pricedQ, sumEntry, sumExit, totPnl, anyOpen, mult);
@@ -8390,7 +8390,7 @@
                 const tempId = trade._tempId;
                 const decision = brokerImportState.splitDecisions[tempId] || 'keep';
                 const pnlColor = Number(trade.pnl) >= 0 ? 'var(--success)' : 'var(--danger)';
-                const pnlStr = '$' + Number(trade.pnl || 0).toFixed(2);
+                const pnlStr = (Number(trade.pnl) > 0 ? '+' : Number(trade.pnl) < 0 ? '-' : '') + '$' + Math.abs(Number(trade.pnl || 0)).toFixed(2);
                 const anyComm = trade.fills.some(f => Number(f.commissionFees) !== 0);
 
                 const fillRowsHtml = trade.fills.map((f, idx) => {
@@ -8404,7 +8404,7 @@
                             <td>$${Number(f.exitPrice).toFixed(2)}</td>
                             <td>${formatImportDate(f.entryTime)}</td>
                             <td>${formatImportDate(f.exitTime)}</td>
-                            <td style="color:${fColor};">${fPnl >= 0 ? '+' : ''}$${fPnl.toFixed(2)}</td>
+                            <td style="color:${fColor};">${fPnl > 0 ? '+' : fPnl < 0 ? '-' : ''}$${Math.abs(fPnl).toFixed(2)}</td>
                             ${anyComm ? `<td>$${Number(f.commissionFees || 0).toFixed(2)}</td>` : ''}
                         </tr>
                     `;
@@ -9862,7 +9862,7 @@
             // Open trades have pnl null — show "Open" instead of a dollar amount.
             const pnlText = (trade.pnl == null || isNaN(trade.pnl))
                 ? 'Open'
-                : `${trade.pnl >= 0 ? '+' : ''}$${trade.pnl.toFixed(2)}`;
+                : `${trade.pnl > 0 ? '+' : trade.pnl < 0 ? '-' : ''}$${Math.abs(trade.pnl).toFixed(2)}`;
             if (!confirm(`Delete ${_displaySymbol(trade.symbol)} trade (${pnlText})? This cannot be undone.`)) return;
 
             // Cloud-primary: delete from Supabase first so it doesn't
@@ -10464,7 +10464,7 @@
                     var exitStr  = new Date(t.exitTime).toLocaleString();
                     var entryPx  = '$' + Number(t.entryPrice || 0).toFixed(2);
                     var exitPx   = '$' + Number(t.exitPrice  || 0).toFixed(2);
-                    var pnlStr   = (t.pnl >= 0 ? '+' : '') + '$' + Number(t.pnl || 0).toFixed(2);
+                    var pnlStr   = (t.pnl > 0 ? '+' : t.pnl < 0 ? '-' : '') + '$' + Math.abs(Number(t.pnl || 0)).toFixed(2);
                     var label = (_displaySymbol(t.symbol) || '?') + ' · '
                         + 'QTY ' + (t.quantity || 0) + ' · '
                         + 'Entry ' + entryStr + ' @ ' + entryPx + ' · '
@@ -10555,7 +10555,7 @@
             var dateLabel = dateObj.toLocaleDateString('en-US', {
                 weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
             });
-            var pnlSign = netPnl >= 0 ? '+' : '-';
+            var pnlSign = netPnl > 0 ? '+' : netPnl < 0 ? '-' : '';
             var pnlStr = pnlSign + '$' + Math.abs(netPnl).toFixed(2);
             if (openCount) pnlStr += ' (' + openCount + ' open)';
 
@@ -10583,7 +10583,7 @@
                 if ((t.assetType || 'stock') === 'option' && t.optionType) {
                     sideLabel += ' ' + t.optionType;
                 }
-                var pnlFmt = open ? 'Open' : ((pnl >= 0 ? '+' : '-') + '$' + Math.abs(pnl).toFixed(2));
+                var pnlFmt = open ? 'Open' : ((pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2));
 
                 html += '<div class="dd-row dd-row-clickable" onclick="activateSection(\'trade-journal\');selectTradeForJournal(' + t.id + ')">';
                 html += '<span>' + timeStr + '</span>';
@@ -11040,6 +11040,13 @@
             return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2);
         }
 
+        // P&L stat cards: "+" on gains ("+$215.46"), zero unsigned. Account
+        // Value and the Won / Lost amounts stay on _dashFmtMoney.
+        function _dashFmtPnl(v) {
+            v = Number(v) || 0;
+            return (v > 0 ? '+' : '') + _dashFmtMoney(v);
+        }
+
         // ── KPI card graphics (Stage 8b) ──
         // Read-only: drawn from values updateDashboard already computed.
         // Colours come from the kpi-* classes in denarii-ds.css.
@@ -11372,7 +11379,7 @@
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Total P&L</div>
-                    <div class="stat-value ${_mTotalPnL >= 0 ? 'positive' : 'negative'}">${_dashFmtMoney(_mTotalPnL)}</div>
+                    <div class="stat-value ${_mTotalPnL >= 0 ? 'positive' : 'negative'}">${_dashFmtPnl(_mTotalPnL)}</div>
                     ${_vSpark}
                 </div>
                 <div class="stat-card">
@@ -11389,12 +11396,12 @@
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Avg Win</div>
-                    <div class="stat-value positive">${_dashFmtMoney(_mAvgWin)}</div>
+                    <div class="stat-value positive">${_dashFmtPnl(_mAvgWin)}</div>
                     ${_vAvgWinBal}
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Avg Loss</div>
-                    <div class="stat-value negative">${_dashFmtMoney(_mAvgLoss)}</div>
+                    <div class="stat-value negative">${_dashFmtPnl(_mAvgLoss)}</div>
                     ${_vAvgLossBal}
                 </div>
                 <div class="stat-card">
@@ -11543,7 +11550,7 @@
                                 break;
                             case 'pnl':
                                 var pnlCls = open ? '' : (t.pnl >= 0 ? 'profit' : 'loss');
-                                var pnlStr = open ? '\u2014' : ((t.pnl >= 0 ? '+' : '-') + '$' + Math.abs(t.pnl).toFixed(2));
+                                var pnlStr = open ? '\u2014' : ((t.pnl > 0 ? '+' : t.pnl < 0 ? '-' : '') + '$' + Math.abs(t.pnl).toFixed(2));
                                 tbl += '<td class="dt-pnl trade-pnl ' + pnlCls + '">' + pnlStr + '</td>';
                                 break;
                             case 'setupType':

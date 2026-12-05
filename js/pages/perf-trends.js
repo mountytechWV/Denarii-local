@@ -47,10 +47,10 @@
                 { wid:'drawdown-curve',      name:'Drawdown Curve',       desc:'Peak-to-trough decline over time',             cat:'Risk Trends',   def:'medium' },
                 { wid:'largest-loss-trend',  name:'Largest Loss by Period',desc:'Worst trade per period',                      cat:'Risk Trends',   def:'medium' },
                 { wid:'avg-loss-trend',      name:'Avg Loss Trend',       desc:'Average losing trade over time',               cat:'Risk Trends',   def:'medium' },
-                { wid:'red-day-rate',        name:'Red Day Rate Trend',   desc:'Frequency of losing days over time',           cat:'Risk Trends',   def:'medium' },
+                { wid:'red-day-rate',        name:'Down Day Rate Trend',  desc:'Frequency of losing days over time',           cat:'Risk Trends',   def:'medium' },
                 // Consistency
                 { wid:'pnl-distribution',    name:'P&L Distribution',     desc:'Spread of trade outcomes across win/loss buckets', cat:'Consistency', def:'medium' },
-                { wid:'green-red-days',      name:'Green vs Red Days',    desc:'Green vs red day count over time',             cat:'Consistency',   def:'medium' },
+                { wid:'green-red-days',      name:'Up vs Down Days',      desc:'Up vs down day count over time',             cat:'Consistency',   def:'medium' },
                 // Setup Mix
                 { wid:'top-setups-trend',    name:'Top Strategies Over Time', desc:'Strategy P&L contribution over time',             cat:'Strategy Mix',     def:'large'  },
                 { wid:'setup-contrib',       name:'Strategy Contribution',   desc:'Strategy breakdown by selected period',           cat:'Strategy Mix',     def:'medium' },
@@ -71,7 +71,7 @@
                 { wid:'kpi-avg-daily-volume',name:'Avg Daily Volume',     desc:'Average contracts or shares traded per day',     cat:'Summary',       def:'small'  },
                 { wid:'kpi-avg-daily-pnl',   name:'Avg Daily Net P&L',    desc:'Average net P&L per trading day',               cat:'Summary',       def:'small'  },
                 { wid:'kpi-avg-trade-wl',    name:'Avg Trade Win/Loss',   desc:'Ratio of average winning trade to average losing trade', cat:'Summary', def:'small' },
-                { wid:'kpi-avg-daily-wl',    name:'Avg Daily Win/Loss',   desc:'Ratio of green days to red days',               cat:'Summary',       def:'small'  }
+                { wid:'kpi-avg-daily-wl',    name:'Avg Daily Win/Loss',   desc:'Ratio of up days to down days',                 cat:'Summary',       def:'small'  }
             ];
 
             // ── Help content ───────────────────────────────────
@@ -133,11 +133,11 @@
                     watch: 'A strong average can still be skewed by one outsized winner or loser.'
                 },
                 'red-day-rate': {
-                    title: 'Red Day Rate Trend',
+                    title: 'Down Day Rate Trend',
                     what: 'How often your trading days finish negative over time.',
-                    why: 'Measures consistency and how often you are ending the day in the red.',
-                    how: 'A falling red-day frequency can be a good sign if backed by solid risk control.',
-                    watch: 'A low red-day rate is not enough on its own if your losing days are too large.'
+                    why: 'Measures consistency and how often you are ending the day negative.',
+                    how: 'A falling down-day frequency can be a good sign if backed by solid risk control.',
+                    watch: 'A low down-day rate is not enough on its own if your losing days are too large.'
                 },
                 'pnl-distribution': {
                     title: 'P&L Distribution',
@@ -147,11 +147,11 @@
                     watch: 'A distribution dominated by extreme outliers may mean your edge is less stable than it appears.'
                 },
                 'green-red-days': {
-                    title: 'Green vs Red Days',
+                    title: 'Up vs Down Days',
                     what: 'The balance between profitable and losing days across the selected period.',
                     why: 'Gives a quick visual read on day-level consistency.',
-                    how: 'Use this with average green day and average red day to see whether you are building stable day-to-day performance.',
-                    watch: 'More green days does not always mean better results if red days are much larger.'
+                    how: 'Use this with average up day and average down day to see whether you are building stable day-to-day performance.',
+                    watch: 'More up days does not always mean better results if down days are much larger.'
                 },
                 'dow-trend': {
                     title: 'Day-of-Week Trend',
@@ -214,7 +214,7 @@
                 'kpi-avg-daily-volume': { title: 'Avg Daily Volume',   what: 'Average number of contracts or shares per day.', why: 'Shows whether you are increasing or decreasing activity over time.' },
                 'kpi-avg-daily-pnl': { title: 'Avg Daily Net P&L',     what: 'Average net P&L per trading day.', why: 'A positive daily average suggests a consistent day-level edge.' },
                 'kpi-avg-trade-wl':  { title: 'Avg Trade Win/Loss',    what: 'Ratio of average winning trade to average losing trade.', why: 'A ratio above 1 means your winners are larger than your losers on average.' },
-                'kpi-avg-daily-wl':  { title: 'Avg Daily Win/Loss',    what: 'Ratio of green days to red days.', why: 'Shows how often you finish the day positive versus negative.' }
+                'kpi-avg-daily-wl':  { title: 'Avg Daily Win/Loss',    what: 'Ratio of up days to down days.', why: 'Shows how often you finish the day positive versus negative.' }
             };
 
             // ── Pure helpers ────────────────────────────────────
@@ -485,7 +485,7 @@
                 },
                 'red-day-rate': function(id, trades, m, sz) {
                     var body = trades.length ? chartPlaceholder(id) : emptyState();
-                    return widgetHtml(id, 'Red Day Rate Trend', body, sz, 'red-day-rate');
+                    return widgetHtml(id, 'Down Day Rate Trend', body, sz, 'red-day-rate');
                 },
                 'pnl-distribution': function(id, trades, m, sz) {
                     var body = trades.length ? chartPlaceholder(id) : emptyState();
@@ -493,7 +493,7 @@
                 },
                 'green-red-days': function(id, trades, m, sz) {
                     var body = trades.length ? chartPlaceholder(id) : emptyState();
-                    return widgetHtml(id, 'Green vs Red Days', body, sz, 'green-red-days');
+                    return widgetHtml(id, 'Up vs Down Days', body, sz, 'green-red-days');
                 },
                 'dow-trend': function(id, trades, m, sz) {
                     var body = trades.length ? chartPlaceholder(id) : emptyState();
@@ -571,7 +571,7 @@
                 'kpi-avg-daily-wl': function(id, trades, m, sz) {
                     var v = isFinite(m.avgDailyWL) ? m.avgDailyWL.toFixed(2) : '\u221E';
                     var cls = m.avgDailyWL >= 1 ? 'snap-kpi-positive' : m.loggedDays > 0 ? 'snap-kpi-negative' : 'snap-kpi-neutral';
-                    return widgetHtml(id, 'Avg Daily Win/Loss', kpiHtml(v, 'green days \u00F7 red days', cls), sz, 'kpi-avg-daily-wl');
+                    return widgetHtml(id, 'Avg Daily Win/Loss', kpiHtml(v, 'up days \u00F7 down days', cls), sz, 'kpi-avg-daily-wl');
                 }
             };
 
@@ -831,8 +831,8 @@
                         b.xaxis = mkAx({type:'category'});
                         b.yaxis = mkAx();
                         tryPlot(el, [
-                            {x:gk, y:gk.map(function(k){return prdData[k].green;}), name:'Green', type:'bar', marker:{color:GREEN}},
-                            {x:gk, y:gk.map(function(k){return prdData[k].red;}),   name:'Red',   type:'bar', marker:{color:RED}}
+                            {x:gk, y:gk.map(function(k){return prdData[k].green;}), name:'Up days', type:'bar', marker:{color:GREEN}},
+                            {x:gk, y:gk.map(function(k){return prdData[k].red;}),   name:'Down days', type:'bar', marker:{color:RED}}
                         ], b);
                     }
 

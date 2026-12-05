@@ -401,14 +401,14 @@ test('popup: opening another trade removes it', async () => {
 
 // ── 4. Stat card format ─────────────────────────────────────────────────────
 
-test('stat cards: sign before the $, no plus on positives', () => {
+test('stat cards: sign before the $; _dashFmtMoney has no plus (Account Value, Won / Lost)', () => {
     const { fns } = sandbox(APP, ['_dashFmtMoney'], {});
     assert.equal(fns._dashFmtMoney(-1), '-$1.00');
     assert.equal(fns._dashFmtMoney(2), '$2.00');
     assert.equal(fns._dashFmtMoney(0), '$0.00');
     assert.equal(fns._dashFmtMoney(-241.04000000000002), '-$241.04');
     ['_mTotalPnL', '_mAvgWin', '_mAvgLoss'].forEach(v => {
-        assert.ok(APP.includes('${_dashFmtMoney(' + v + ')}'), v + ' uses _dashFmtMoney');
+        assert.ok(APP.includes('${_dashFmtPnl(' + v + ')}'), v + ' uses _dashFmtPnl');
         assert.ok(!APP.includes('$${' + v + '.toFixed(2)}'), v + ' old format gone');
     });
 });

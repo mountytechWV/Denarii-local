@@ -649,9 +649,9 @@
                 html += '<tr style="' + highlight + '">' +
                     '<td style="padding:8px 12px;font-weight:600;">' + esc(b.name) + '</td>' +
                     '<td style="text-align:right;padding:8px 12px;">' + b.count + '</td>' +
-                    '<td style="text-align:right;padding:8px 12px;color:' + (b.pnl >= 0 ? 'var(--success)' : 'var(--danger)') + ';font-weight:600;">$' + b.pnl.toFixed(2) + '</td>' +
+                    '<td style="text-align:right;padding:8px 12px;color:' + (b.pnl >= 0 ? 'var(--success)' : 'var(--danger)') + ';font-weight:600;">' + (b.pnl > 0 ? '+' : b.pnl < 0 ? '-' : '') + '$' + Math.abs(b.pnl).toFixed(2) + '</td>' +
                     '<td style="text-align:right;padding:8px 12px;">' + b.winRate + '%</td>' +
-                    '<td style="text-align:right;padding:8px 12px;color:' + (b.avgPnL >= 0 ? 'var(--success)' : 'var(--danger)') + ';font-weight:600;">$' + b.avgPnL.toFixed(2) + '</td>' +
+                    '<td style="text-align:right;padding:8px 12px;color:' + (b.avgPnL >= 0 ? 'var(--success)' : 'var(--danger)') + ';font-weight:600;">' + (b.avgPnL > 0 ? '+' : b.avgPnL < 0 ? '-' : '') + '$' + Math.abs(b.avgPnL).toFixed(2) + '</td>' +
                     '</tr>';
             });
             html += '</tbody></table>';

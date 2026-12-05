@@ -138,7 +138,7 @@ test('list: P&L format matches the dashboard; open trades show a dash', () => {
     const closed = pnl => ({ pnl, exitPrice: 1, exitTime: '2026-10-25T14:20:00Z' });
     assert.equal(fns._jnlFmtPnl(closed(-24.76)), '-$24.76');
     assert.equal(fns._jnlFmtPnl(closed(2)), '+$2.00');
-    assert.equal(fns._jnlFmtPnl(closed(0)), '+$0.00');
+    assert.equal(fns._jnlFmtPnl(closed(0)), '$0.00');   // zero unsigned
     assert.equal(fns._jnlFmtPnl({ pnl: null, exitPrice: null, exitTime: null }), '—');
 });
 

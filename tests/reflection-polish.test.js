@@ -479,7 +479,7 @@ test('card flags: needs-approval behavior unchanged', async () => {
 // ── 7. Negative money: sign before the $ ────────────────────────────────────
 
 // The trades table P&L cell, cut from the source.
-const TABLE_EXPR = /var pnlStr = open \? '\\u2014' : (\(\(t\.pnl >= 0 \? '\+' : '-'\) \+ '\$' \+ Math\.abs\(t\.pnl\)\.toFixed\(2\)\));/.exec(APP)[1];
+const TABLE_EXPR = /var pnlStr = open \? '\\u2014' : (\(\(t\.pnl > 0 \? '\+' : t\.pnl < 0 \? '-' : ''\) \+ '\$' \+ Math\.abs\(t\.pnl\)\.toFixed\(2\)\));/.exec(APP)[1];
 const tableFmt = pnl => new Function('t', 'return ' + TABLE_EXPR)({ pnl });
 
 function metricsDoc() {

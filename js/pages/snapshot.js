@@ -216,7 +216,7 @@
                 },
                 'avg-win': function(id, t, m, sz) {
                     return widgetHtml(id, 'Avg Win', kpiHtml(
-                        fmt$(m.avgWin), m.winCount+' winning trade'+(m.winCount!==1?'s':''),
+                        (m.avgWin>0?'+':'')+fmt$(m.avgWin), m.winCount+' winning trade'+(m.winCount!==1?'s':''),
                         m.avgWin>0?'snap-kpi-positive':'snap-kpi-neutral'), sz);
                 },
                 'avg-loss': function(id, t, m, sz) {
@@ -235,7 +235,7 @@
                         m.profitFactor>=1.5?'snap-kpi-positive':m.profitFactor>=1?'snap-kpi-neutral':'snap-kpi-negative'), sz);
                 },
                 'largest-win': function(id, t, m, sz) {
-                    return widgetHtml(id, 'Largest Win', kpiHtml(fmt$(m.largestWin),'single trade','snap-kpi-positive'), sz);
+                    return widgetHtml(id, 'Largest Win', kpiHtml((m.largestWin>0?'+':'')+fmt$(m.largestWin),'single trade','snap-kpi-positive'), sz);
                 },
                 'largest-loss': function(id, t, m, sz) {
                     return widgetHtml(id, 'Largest Loss', kpiHtml(fmt$(m.largestLoss),'single trade',
@@ -254,7 +254,7 @@
                 },
                 'best-day': function(id, t, m, sz) {
                     return widgetHtml(id, 'Best Day', kpiHtml(
-                        fmt$(m.bestDayPnl), m.bestDayStr||'no data',
+                        (m.bestDayPnl>0?'+':'')+fmt$(m.bestDayPnl), m.bestDayStr||'no data',
                         m.bestDayPnl>0?'snap-kpi-positive':'snap-kpi-neutral'), sz);
                 },
                 'worst-day': function(id, t, m, sz) {

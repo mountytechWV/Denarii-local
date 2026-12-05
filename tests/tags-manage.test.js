@@ -290,10 +290,10 @@ test('Tag Usage: Used, Net P&L, Win Rate from the filtered trades; default sort 
     const html = page.render();
     assert.ok(html.includes('<span class="snap-widget-title">Tag Usage</span>'));
     // Trade 4 is filtered out; trade 3 lists FOMO twice but counts once.
-    assert.deepEqual(cells(html, 'Breakout'),   ['Breakout', 'Setups', '2', '$60.00', '50.0%', '']);
+    assert.deepEqual(cells(html, 'Breakout'),   ['Breakout', 'Setups', '2', '+$60.00', '50.0%', '']);
     assert.deepEqual(cells(html, 'FOMO Entry'), ['FOMO Entry', 'Mistakes', '2', '-$65.00', '0.0%', 'Chased it']);
     assert.deepEqual(cells(html, 'Never Used'), ['Never Used', 'Setups', '0', '—', '—', 'idle']);
-    assert.match(html, /<td class="su-tu-pnl su-lb-pos">\$60\.00<\/td>/);
+    assert.match(html, /<td class="su-tu-pnl su-lb-pos">\+\$60\.00<\/td>/);
     assert.match(html, /<td class="su-tu-pnl su-lb-neg">-\$65\.00<\/td>/);
     assert.match(html, /<tr class="su-tu-unused"><td title="Never Used">/);
     // Ties on Used fall back to name A-Z.

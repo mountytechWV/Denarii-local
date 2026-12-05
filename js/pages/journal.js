@@ -225,14 +225,14 @@
     function _jnlFmtPnl(t) {
         if (typeof window._isOpenTrade === 'function' && window._isOpenTrade(t)) return '—';
         var pnl = t.pnl || 0;
-        return (pnl >= 0 ? '+' : '-') + '$' + Math.abs(pnl).toFixed(2);
+        return (pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2);
     }
 
     function _jnlRenderEditorHeader(trade) {
         if (!trade) return;
         var entryDate = trade.entryTime ? new Date(trade.entryTime).toLocaleDateString() : '';
         var pnl = trade.pnl || 0;
-        var pnlStr = trade.pnl == null ? 'Open' : (pnl >= 0 ? '+' : '-') + '$' + Math.abs(pnl).toFixed(2) + ' P&L';
+        var pnlStr = trade.pnl == null ? 'Open' : (pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2) + ' P&L';
         var side = _jnlSideLabel(trade);
         var titleEl = document.getElementById('journal-editor-title');
         var subEl   = document.getElementById('journal-editor-subtitle');
@@ -867,7 +867,7 @@
         // Update editor header
         const entryDate = new Date(trade.entryTime).toLocaleDateString();
         const _isOpen = typeof window._isOpenTrade === 'function' && window._isOpenTrade(trade);
-        const pnlStr = _isOpen ? 'Open' : ((trade.pnl >= 0 ? '+' : '-') + '$' + Math.abs(trade.pnl || 0).toFixed(2) + ' P&L');
+        const pnlStr = _isOpen ? 'Open' : ((trade.pnl > 0 ? '+' : trade.pnl < 0 ? '-' : '') + '$' + Math.abs(trade.pnl || 0).toFixed(2) + ' P&L');
         const side = _jnlSideLabel(trade);
         document.getElementById('journal-editor-title').textContent = `${trade.symbol || 'Trade'} — ${entryDate}`;
         document.getElementById('journal-editor-subtitle').textContent = `${side} · ${pnlStr}`;
@@ -1231,7 +1231,7 @@
             exit:  avgExit == null ? '--' : '$' + avgExit.toFixed(2),
             entryFull: avgEntry == null ? '' : avgEntry.toFixed(4),
             exitFull:  avgExit == null ? '' : avgExit.toFixed(4),
-            pnl:   (totPnl >= 0 ? '+' : '') + '$' + totPnl.toFixed(2),
+            pnl:   (totPnl > 0 ? '+' : totPnl < 0 ? '-' : '') + '$' + Math.abs(totPnl).toFixed(2),
             gain:  gain == null ? '--' : (gain >= 0 ? '+' : '') + gain.toFixed(2) + '%',
             gainColor: gain == null ? '' : (gain >= 0 ? 'var(--success)' : 'var(--danger)')
         };
@@ -1376,7 +1376,7 @@
                     ? '<td style="padding:4px 8px;">$' + (Number(f.commissionFees) || 0).toFixed(2) + '</td>'
                     : '')
                 + '<td style="padding:4px 8px; color:' + color + '; font-weight:600;">'
-                    + (pnl >= 0 ? '+' : '') + '$' + pnl.toFixed(2)
+                    + (pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2)
                 + '</td>'
                 + '<td style="padding:4px 8px; color:' + color + ';">' + pctStr + '</td>'
                 + '</tr>';
@@ -1736,7 +1736,7 @@
                 totPnl += pnl;
                 if ((r.querySelector('[data-jnl-fill="exit-price"]') || {}).value === '') anyOpen = true;
                 var color = pnl >= 0 ? 'var(--success)' : 'var(--danger)';
-                if (pnlEl) { pnlEl.textContent = (pnl >= 0 ? '+' : '') + '$' + pnl.toFixed(2); pnlEl.style.color = color; }
+                if (pnlEl) { pnlEl.textContent = (pnl > 0 ? '+' : pnl < 0 ? '-' : '') + '$' + Math.abs(pnl).toFixed(2); pnlEl.style.color = color; }
                 if (pctEl) {
                     var pct = _jnlFillGainPct(pnl, ep, q, mult);
                     pctEl.textContent = pct == null ? '--' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';

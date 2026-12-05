@@ -54,7 +54,7 @@ function sandbox(fnNames, vals) {
 }
 
 const KPI_FNS = ['_kpiClamp01', '_kpiPct', '_kpiSegCounts', '_kpiSegMeter', '_kpiDonut', '_kpiGaugeAngle', '_kpiArcPt',
-    '_kpiGauge', '_kpiBalance', '_kpiGross', '_kpiWonLost', '_kpiSparkPoints', '_kpiSparkline', '_dashFmtMoney'];
+    '_kpiGauge', '_kpiBalance', '_kpiGross', '_kpiWonLost', '_kpiSparkPoints', '_kpiSparkline', '_dashFmtMoney', '_dashFmtPnl'];
 const K = () => sandbox(KPI_FNS, {}).fns;
 const noBadNumbers = html => assert.doesNotMatch(html, /NaN|Infinity|undefined/, html);
 const widths = html => [...html.matchAll(/width:([\d.]+)%/g)].map(m => Number(m[1]));
@@ -290,8 +290,8 @@ test('dashboard: seven cards, .stat-value classes and text unchanged', () => {
     const html = renderDash();
     assert.equal(cards(html).length, 7);
     assert.deepEqual(values(html), [
-        'neutral 5', 'positive $120.00', 'positive 50.0%', 'positive 4.00',
-        'positive $80.00', 'negative -$40.00', 'positive $1120.00',
+        'neutral 5', 'positive +$120.00', 'positive 50.0%', 'positive 4.00',
+        'positive +$80.00', 'negative -$40.00', 'positive $1120.00',
     ]);
     assert.match(html, /<div class="stat-subtitle">2W \/ 1L<\/div>/);
     noBadNumbers(html);
@@ -413,4 +413,21 @@ test('CSS: theme tokens only; flex-column cards; donut / gauge shrink (not hide)
 test('index.html: Denarii.js and denarii-ds.css versions bumped for KPI graphics (local numbering)', () => {
     assert.ok(Number(/src="Denarii\.js\?v=(\d+)"/.exec(HTML)[1]) >= 83);
     assert.ok(Number(/href="css\/denarii-ds\.css\?v=(\d+)"/.exec(HTML)[1]) >= 34);
+});
+
+test('dashboard signs: + on Total P&L / Avg Win, -$ on losses, Account Value and zero unsigned', () => {
+    const k = K();
+    assert.equal(k._dashFmtPnl(215.46), '+$215.46');
+    assert.equal(k._dashFmtPnl(-3), '-$3.00');
+    assert.equal(k._dashFmtPnl(0), '$0.00');
+    assert.equal(k._dashFmtMoney(215.46), '$215.46', 'non-P&L money has no plus');
+    const neg = renderDash({
+        journalData: { trades: [trade(-10, 1, { id: 1 })], brokerAccounts: [{ id: 'a' }] },
+    });
+    assert.deepEqual(values(neg).slice(1, 2), ['negative -$10.00']);
+    const v = values(renderDash());
+    assert.equal(v[6], 'positive $1120.00', 'Account Value: no plus');
+    assert.deepEqual(values(renderDash({ journalData: { trades: [], brokerAccounts: [] } })).slice(0, 6), [
+        'neutral 0', 'positive $0.00', 'negative 0%', 'negative 0.00', 'positive $0.00', 'negative $0.00',
+    ]);
 });

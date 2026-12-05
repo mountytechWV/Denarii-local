@@ -221,6 +221,8 @@
                       : '$' + abs.toFixed(2);
                 return (n < 0 ? '-' : '') + s;
             }
+            // P&L values: "+" on gains ("+$215.46"); the gap stays unsigned.
+            function fmtPnl(n) { return (n > 0 ? '+' : '') + fmt$(n); }
             function fmtPct(n) { return (n == null || isNaN(n)) ? '—' : n.toFixed(1) + '%'; }
             function fmtPF(n)  { return (!n || !isFinite(n)) ? '—' : n.toFixed(2); }
             function fmtNum(n) { return (n == null || isNaN(n)) ? '—' : n.toLocaleString(); }
@@ -291,9 +293,9 @@
                 switch (_state.rankBy) {
                     case 'win-rate':      return fmtPct(s.winRate);
                     case 'profit-factor': return fmtPF(s.profitFactor);
-                    case 'expectancy':    return fmt$(s.expectancy);
+                    case 'expectancy':    return fmtPnl(s.expectancy);
                     case 'trade-count':   return s.count + ' trades';
-                    default:              return fmt$(s.pnl);
+                    default:              return fmtPnl(s.pnl);
                 }
             }
             function getRankValueClass(s) {
@@ -390,11 +392,11 @@
                         '<td>'+(i+1)+'</td>' +
                         '<td title="'+esc(s.name)+'">'+esc(s.name)+'</td>' +
                         '<td>'+s.count+'</td>' +
-                        '<td class="'+suPnlCls(s.pnl)+'">'+fmt$(s.pnl)+'</td>' +
-                        '<td class="'+suPnlCls(s.avgPnl)+'">'+fmt$(s.avgPnl)+'</td>' +
+                        '<td class="'+suPnlCls(s.pnl)+'">'+fmtPnl(s.pnl)+'</td>' +
+                        '<td class="'+suPnlCls(s.avgPnl)+'">'+fmtPnl(s.avgPnl)+'</td>' +
                         '<td class="'+(s.winRate>=50?'su-lb-pos':'su-lb-neg')+'">'+fmtPct(s.winRate)+'</td>' +
                         '<td class="'+(s.profitFactor>=1?'su-lb-pos':s.profitFactor>0?'su-lb-neg':'su-lb-neu')+'">'+pfStr+'</td>' +
-                        '<td class="'+suPnlCls(s.expectancy)+'">'+fmt$(s.expectancy)+'</td>' +
+                        '<td class="'+suPnlCls(s.expectancy)+'">'+fmtPnl(s.expectancy)+'</td>' +
                     '</tr>';
                 }).join('');
                 return '<div class="su-leaderboard">' +
@@ -482,7 +484,7 @@
                         '<td title="'+esc(r.name)+'">'+esc(r.name)+'</td>' +
                         '<td title="'+esc(r.category)+'"><span class="tag-category-dot" style="background:'+esc(colorOf(r.category))+';"></span>'+esc(r.category)+'</td>' +
                         '<td>'+r.used+'</td>' +
-                        '<td class="su-tu-pnl '+(r.pnl == null ? 'su-lb-neu' : suPnlCls(r.pnl))+'">'+(r.pnl == null ? '—' : fmt$(r.pnl))+'</td>' +
+                        '<td class="su-tu-pnl '+(r.pnl == null ? 'su-lb-neu' : suPnlCls(r.pnl))+'">'+(r.pnl == null ? '—' : fmtPnl(r.pnl))+'</td>' +
                         '<td>'+(r.winRate == null ? '—' : fmtPct(r.winRate))+'</td>' +
                         '<td title="'+esc(r.description)+'">'+esc(r.description)+'</td>' +
                     '</tr>';
@@ -553,13 +555,13 @@
                 'highest-expectancy': function(id, ranked, trades, sz) {
                     var allStats = buildSetupStats(trades).filter(function(s){return s.count>=_state.minSample;});
                     var s = allStats.slice().sort(function(a,b){return b.expectancy-a.expectancy;})[0];
-                    var body = s ? setupCard('Highest Expectancy', s, fmt$(s.expectancy)+' / trade', suPnlCls(s.expectancy)) : emptyState('No strategy data');
+                    var body = s ? setupCard('Highest Expectancy', s, fmtPnl(s.expectancy)+' / trade', suPnlCls(s.expectancy)) : emptyState('No strategy data');
                     return widgetHtml(id, 'Highest Expectancy', body, sz, 'highest-expectancy');
                 },
                 'lowest-expectancy': function(id, ranked, trades, sz) {
                     var allStats = buildSetupStats(trades).filter(function(s){return s.count>=_state.minSample;});
                     var s = allStats.slice().sort(function(a,b){return a.expectancy-b.expectancy;})[0];
-                    var body = s ? setupCard('Lowest Expectancy', s, fmt$(s.expectancy)+' / trade', suPnlCls(s.expectancy)) : emptyState('No strategy data');
+                    var body = s ? setupCard('Lowest Expectancy', s, fmtPnl(s.expectancy)+' / trade', suPnlCls(s.expectancy)) : emptyState('No strategy data');
                     return widgetHtml(id, 'Lowest Expectancy', body, sz, 'lowest-expectancy');
                 },
                 'setup-leaderboard': function(id, ranked, trades, sz) {
@@ -591,7 +593,7 @@
                                 '<span class="su-rank-badge">'+s.count+' trades</span>' +
                                 '<span class="su-rank-name" title="'+esc(s.name)+'">'+esc(s.name)+'</span>' +
                                 '<span class="su-rank-meta">'+fmtPct(s.winRate)+' WR</span>' +
-                                '<span class="su-rank-value '+suPnlCls(s.expectancy)+'">'+fmt$(s.expectancy)+' exp</span>' +
+                                '<span class="su-rank-value '+suPnlCls(s.expectancy)+'">'+fmtPnl(s.expectancy)+' exp</span>' +
                             '</div>';
                         }).join('') +
                     '</div>';
@@ -674,9 +676,9 @@
                         rows += '<tr>' +
                             '<td><span class="grade-badge grade-' + gradeClass + '">' + g + '</span></td>' +
                             '<td>' + d.count + '</td>' +
-                            '<td class="' + suPnlCls(d.pnl) + '">' + fmt$(d.pnl) + '</td>' +
+                            '<td class="' + suPnlCls(d.pnl) + '">' + fmtPnl(d.pnl) + '</td>' +
                             '<td class="' + (parseFloat(wr) >= 50 ? 'su-lb-pos' : 'su-lb-neg') + '">' + wr + '%</td>' +
-                            '<td class="' + suPnlCls(avg) + '">' + fmt$(avg) + '</td>' +
+                            '<td class="' + suPnlCls(avg) + '">' + fmtPnl(avg) + '</td>' +
                         '</tr>';
                     });
 
