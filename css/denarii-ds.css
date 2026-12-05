@@ -1501,6 +1501,26 @@ main.workspace > .workspace-topbar::before {
     white-space: nowrap;
     text-align: right;
 }
+/* High / Low inputs (Phase B) at the top of Calculated Metrics, above the list.
+   The hint never blocks a save. */
+:is(#trade-form, #journal-editor-form) .hl-range {
+    margin-bottom: var(--ds-space-3);
+    padding-bottom: var(--ds-space-3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+:is(#trade-form, #journal-editor-form) .hl-range-inputs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--ds-space-4);
+}
+:is(#trade-form, #journal-editor-form) .hl-range-inputs .form-group { margin-bottom: 0; }
+:is(#trade-form, #journal-editor-form) .hl-range-inputs input { width: 100%; min-width: 0; }
+:is(#trade-form, #journal-editor-form) .hl-range-hint {
+    margin-top: var(--ds-space-2);
+    font-size: var(--ds-text-sm);
+    color: var(--warning, var(--text-secondary));
+}
+:is(#trade-form, #journal-editor-form) .hl-range-hint:empty { display: none; }
 @media (max-width: 600px) {
     :is(#trade-form, #journal-editor-form) .nt-metrics-list {
         grid-template-columns: minmax(0, 1fr);

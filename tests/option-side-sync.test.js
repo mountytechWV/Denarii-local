@@ -210,18 +210,18 @@ test('Reflection: changing Asset Type, Buy/Sell, Option Type or Side runs _jnlRe
 });
 
 test('Asset Type switch Stock -> Option refreshes the x100 metrics without another edit', () => {
-    // Local has no per-share / per-contract label yet; the option multiplier
-    // shows in Total $ Risk and Realized P&L.
+    // Trade Risk is per share, or x100 per contract for options (display only).
     const code = ['_contractMultiplier', '_computeTradeMetrics', '_applyMetrics'].map(n => extractFunction(APP, n)).join('\n');
     const els = {};
     const document = { getElementById: id => (els[id] = els[id] || { textContent: '', style: {} }) };
     const { _computeTradeMetrics, _applyMetrics } = new Function('document', code + '\nreturn { _computeTradeMetrics, _applyMetrics };')(document);
     const run = asset => _applyMetrics('metric-', _computeTradeMetrics(10, 11, 2, 'long', 0, [{ price: 12 }], [{ price: 9.5 }], asset));
     run('stock');
-    assert.equal(els['metric-trade-risk'].textContent, '$0.50');
+    assert.equal(els['metric-trade-risk'].textContent, '$0.50 / share');
     assert.equal(els['metric-total-risk'].textContent, '$1.00');
     assert.equal(els['metric-realized-pnl'].textContent, '$2.00');
     run('option');
+    assert.equal(els['metric-trade-risk'].textContent, '$50.00 / contract');
     assert.equal(els['metric-total-risk'].textContent, '$100.00');
     assert.equal(els['metric-realized-pnl'].textContent, '$200.00');
 });
@@ -231,4 +231,6 @@ test('Calculated Metrics use one empty placeholder (—)', () => {
         '_recalcPlanRowRR', '_recalcAllPlanRowRR', '_renderPlanSummary'].forEach(n =>
         assert.ok(!/'--'|>--</.test(extractFunction(APP, n)), n));
     assert.ok(!/class="nt-metric-value">--</.test(HTML));
+    assert.ok(extractFunction(APP, '_applyMetrics').includes("'Add lowest price'"));
+    assert.ok(!APP.includes('Needs price data'));
 });

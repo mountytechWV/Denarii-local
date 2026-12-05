@@ -4784,17 +4784,47 @@
             return output;
         }
 
+        // High / Low hint (Phase B). Returns a message when the range can't
+        // hold the trade's own prices, else ''. Hint only: never blocks a save.
+        function _rangeHint(entry, exit_, high, low) {
+            if (high != null && low != null && high < low) return 'High is below Low.';
+            var prices = [['entry', entry], ['exit', exit_]].filter(function (p) { return p[1] != null; });
+            if (!prices.length) return '';
+            var top = prices.reduce(function (a, b) { return b[1] > a[1] ? b : a; });
+            var bottom = prices.reduce(function (a, b) { return b[1] < a[1] ? b : a; });
+            if (high != null && high < top[1]) return 'High is below your ' + top[0] + ' price.';
+            if (low != null && low > bottom[1]) return 'Low is above your ' + bottom[0] + ' price.';
+            return '';
+        }
+
+        function _showRangeHint(hintId, entry, exit_, high, low) {
+            var el = document.getElementById(hintId);
+            if (el) el.textContent = _rangeHint(entry, exit_, high, low);
+        }
+
         function _applyMetrics(prefix, m) {
             // Sign before the $ ("-$1.00"), as in the trades table.
             const $v = (v) => v != null ? (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2) : '—';
             const Rv = (v) => v != null ? v.toFixed(2) + 'R' : '—';
             const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            // Per-unit values are stored per share; options show them x100
+            // per contract (display only).
+            const unit = m.unitLabel || 'share';
+            const unitMult = unit === 'contract' ? 100 : 1;
+            const $u = (v) => v != null ? $v(v * unitMult) + ' / ' + unit : '—';
+            // High / Low feed Drawdown and Runup by Side: Long uses Low for
+            // Drawdown, Short uses High. Labels and messages follow Side.
+            const p = prefix === 'jnl-metric-' ? 'jnl-' : '';
+            const short = (document.getElementById(p + 'trade-type') || {}).value === 'short';
+            set((p || 'nt-') + 'high-label', short ? 'High (for drawdown)' : 'High (for runup)');
+            set((p || 'nt-') + 'low-label',  short ? 'Low (for runup)' : 'Low (for drawdown)');
+            const $range = (v, needsData, msg) => v == null && needsData ? msg : $u(v);
             set(prefix + 'initial-target', $v(m.initialTarget));
-            set(prefix + 'trade-risk',     $v(m.tradeRisk));
+            set(prefix + 'trade-risk',     $u(m.tradeRisk));
             set(prefix + 'planned-r',      Rv(m.plannedRMultiple));
             set(prefix + 'realized-r',     Rv(m.realizedRMultiple));
-            set(prefix + 'drawdown',       $v(m.drawdown));
-            set(prefix + 'runup',          $v(m.runup));
+            set(prefix + 'drawdown',       $range(m.drawdown, m.drawdownNeedsData, short ? 'Add highest price' : 'Add lowest price'));
+            set(prefix + 'runup',          $range(m.runup, m.runupNeedsData, short ? 'Add lowest price' : 'Add highest price'));
             set(prefix + 'total-risk',     $v(m.totalPlannedRisk));
             set(prefix + 'realized-pnl',   $v(m.netPnl));
             const rEl = document.getElementById(prefix + 'realized-r');
@@ -4865,6 +4895,8 @@
                 { high: _sfId('nt-high-during'), low: _sfId('nt-low-during') }
             );
             _applyMetrics('metric-', _m);
+            _showRangeHint('nt-range-hint', _sfId('entry-price'), _sfId('exit-price'),
+                _sfId('nt-high-during'), _sfId('nt-low-during'));
             _ntUpdateMetricGain();
             _renderPlanSummary('plan-rows', _m);
         }
@@ -4881,6 +4913,8 @@
                 { high: _sfId('jnl-high-during'), low: _sfId('jnl-low-during') }
             );
             _applyMetrics('jnl-metric-', _m);
+            _showRangeHint('jnl-range-hint', _sfId('jnl-entry-price'), _sfId('jnl-exit-price'),
+                _sfId('jnl-high-during'), _sfId('jnl-low-during'));
             _renderPlanSummary('jnl-plan-rows', _m);
         }
 

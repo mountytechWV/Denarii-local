@@ -1972,6 +1972,8 @@
                 runupNeedsData: false, drawdownNeedsData: false });
         }
         _applyMetrics('jnl-metric-', m);
+        if (typeof _showRangeHint === 'function') _showRangeHint('jnl-range-hint', _sfId('jnl-entry-price'), _sfId('jnl-exit-price'),
+            _sfId('jnl-high-during'), _sfId('jnl-low-during'));
         if (typeof _renderPlanSummary === 'function') _renderPlanSummary('jnl-plan-rows', m);
         // Net / Gross / Fees summary (display only). Same open-trade rule:
         // no P&L until the trade is closed and saved.

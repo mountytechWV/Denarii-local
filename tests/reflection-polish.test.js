@@ -538,8 +538,8 @@ test('Reflection metric cards: negatives show "-$1.00"; positives unchanged', ()
         tradeRisk: 1, totalPlannedRisk: 1, plannedRMultiple: 2, realizedRMultiple: -1 });
     const t = id => document.els['jnl-metric-' + id].textContent;
     assert.equal(t('realized-pnl'), '-$1.00');
-    assert.equal(t('drawdown'), '-$4.70');
-    assert.equal(t('runup'), '$2.00');
+    assert.equal(t('drawdown'), '-$4.70 / share');
+    assert.equal(t('runup'), '$2.00 / share');
     assert.equal(t('initial-target'), '$5.00');
     assert.equal(t('realized-r'), '-1.00R');
     assert.equal(document.els['jnl-metric-realized-pnl'].style.color, 'var(--danger)');

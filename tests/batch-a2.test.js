@@ -428,6 +428,8 @@ test('metrics: open trade with an unsaved exit price shows -- for realized metri
     assert.equal(m.realizedRMultiple, null);
     assert.equal(m.runup, null);
     assert.equal(m.drawdown, null);
+    assert.equal(m.runupNeedsData, false);     // —, not "Add ... price"
+    assert.equal(m.drawdownNeedsData, false);
     assert.equal(m.initialTarget, 5);        // planned metrics still shown
     assert.equal(m.plannedRMultiple, 2);
 });

@@ -350,3 +350,176 @@ test('reflection: values survive a reopen (loader → inputs → unchanged save)
     near(s.drawdown, 0.5);
     near(s.runup, 2);
 });
+
+// ── 4. Display, labels, unit labels ─────────────────────────────────────────────────────────
+
+function metricsDoc() {
+    const els = {};
+    return { els, getElementById: id => (els[id] = els[id] || { textContent: '', style: {} }) };
+}
+const { _applyMetrics } = (() => {
+    const document = metricsDoc();
+    const fns = load(['_applyMetrics'], { document });
+    return { _applyMetrics: (p, m) => { fns._applyMetrics(p, m); return id => document.els[p + id].textContent; } };
+})();
+
+test('display: stock values carry "/ share"', () => {
+    const t = _applyMetrics('metric-', metrics({ entry: 10, exit: 11, range: { high: 12, low: 9.5 } }));
+    assert.equal(t('drawdown'), '$0.50 / share');
+    assert.equal(t('runup'), '$2.00 / share');
+});
+
+test('display: option values are x100 "/ contract"; trade risk too', () => {
+    const m = _computeTradeMetrics(1.2, 1.5, 2, 'long', 0, [], [{ price: 1 }], 'option', { high: 1.8, low: 1.05 });
+    const t = _applyMetrics('metric-', m);
+    assert.equal(t('drawdown'), '$15.00 / contract');
+    assert.equal(t('runup'), '$60.00 / contract');
+    assert.equal(t('trade-risk'), '$20.00 / contract');
+    assert.equal(m.tradeRisk.toFixed(2), '0.20');            // stored per share
+});
+
+test('display: blank inputs name the missing price; only High → drawdown asks for the lowest price', () => {
+    let t = _applyMetrics('metric-', metrics({ entry: 10, exit: 11 }));
+    assert.equal(t('drawdown'), 'Add lowest price');
+    assert.equal(t('runup'), 'Add highest price');
+    t = _applyMetrics('metric-', metrics({ entry: 10, exit: 11, range: { high: 12 } }));
+    assert.equal(t('runup'), '$2.00 / share');
+    assert.equal(t('drawdown'), 'Add lowest price');
+});
+
+// Labels and missing-price messages follow Side (display only).
+function sideHarness(prefix, side) {
+    const document = metricsDoc();
+    document.getElementById((prefix === 'jnl-metric-' ? 'jnl-' : '') + 'trade-type').value = side;
+    const fns = load(['_applyMetrics'], { document });
+    return m => { fns._applyMetrics(prefix, m); return id => document.els[id].textContent; };
+}
+
+test('labels: Long → High (for runup) / Low (for drawdown); blank range asks for lowest / highest', () => {
+    [['metric-', 'nt-'], ['jnl-metric-', 'jnl-']].forEach(([prefix, p]) => {
+        const t = sideHarness(prefix, 'long')(metrics({ entry: 10, exit: 11 }));
+        assert.equal(t(p + 'high-label'), 'High (for runup)');
+        assert.equal(t(p + 'low-label'), 'Low (for drawdown)');
+        assert.equal(t(prefix + 'drawdown'), 'Add lowest price');
+        assert.equal(t(prefix + 'runup'), 'Add highest price');
+    });
+});
+
+test('labels: Short → High (for drawdown) / Low (for runup); messages swap', () => {
+    [['metric-', 'nt-'], ['jnl-metric-', 'jnl-']].forEach(([prefix, p]) => {
+        const t = sideHarness(prefix, 'short')(metrics({ entry: 10, exit: 9, side: 'short' }));
+        assert.equal(t(p + 'high-label'), 'High (for drawdown)');
+        assert.equal(t(p + 'low-label'), 'Low (for runup)');
+        assert.equal(t(prefix + 'drawdown'), 'Add highest price');
+        assert.equal(t(prefix + 'runup'), 'Add lowest price');
+    });
+});
+
+test('BE 12/1 with High 228 / Low 216 still shows $2.37 / share and $9.63 / share', () => {
+    const t = _applyMetrics('metric-', metrics({ entry: 218.37, exit: 230, range: { high: 228, low: 216 } }));
+    assert.equal(t('drawdown'), '$2.37 / share');
+    assert.equal(t('runup'), '$9.63 / share');
+});
+
+test('markup: no heading or helper line, labels and placeholders; ids unchanged', () => {
+    const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.ok(!HTML.includes('Price extremes while in the trade'));
+    assert.ok(!HTML.includes('Used for Drawdown and Runup.'));
+    assert.equal((HTML.match(/<div class="nt-section-title">Calculated Metrics<\/div>\s*<div class="hl-range">\s*<div class="hl-range-inputs">/g) || []).length, 2);
+    assert.ok(!HTML.includes('Price range during trade'));
+    ['nt-', 'jnl-'].forEach(p => {
+        assert.ok(HTML.includes('<label for="' + p + 'high-during" id="' + p + 'high-label">High (for runup)</label><input type="number" id="' + p + 'high-during" placeholder="Highest after entry"'), p);
+        assert.ok(HTML.includes('<label for="' + p + 'low-during" id="' + p + 'low-label">Low (for drawdown)</label><input type="number" id="' + p + 'low-during" placeholder="Lowest after entry"'), p);
+    });
+});
+
+test('display: a real 0 shows $0.00 / share', () => {
+    const t = _applyMetrics('metric-', metrics({ entry: 10, exit: 11, range: { high: 11, low: 10 } }));
+    assert.equal(t('drawdown'), '$0.00 / share');
+});
+
+test('display: open trade (no exit) shows —', () => {
+    const t = _applyMetrics('metric-', metrics({ entry: 10, exit: null, range: { high: 12, low: 9 } }));
+    assert.equal(t('drawdown'), '—');
+    assert.equal(t('runup'), '—');
+});
+
+test('display: every recalc passes the High / Low inputs', () => {
+    assert.match(extractFunction(APP, '_recalcNewMetrics'), /high: _sfId\('nt-high-during'\), low: _sfId\('nt-low-during'\)/);
+    assert.match(extractFunction(APP, '_jnlRecalcMetrics'), /high: _sfId\('jnl-high-during'\), low: _sfId\('jnl-low-during'\)/);
+    assert.match(extractFunction(JNL, '_jnlRecalcMetrics'), /high: _sfId\('jnl-high-during'\), low: _sfId\('jnl-low-during'\)/);
+});
+
+
+// ── 5. Hint and markup ─────────────────────────────────────────────────────────
+
+const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+const { _rangeHint } = load(['_rangeHint']);
+
+test('hint: High below exit, Low above entry, High below Low; a good range is quiet', () => {
+    assert.equal(_rangeHint(10, 11, 10.5, 9), 'High is below your exit price.');
+    assert.equal(_rangeHint(10, 9, 9.5, 8), 'High is below your entry price.');
+    assert.equal(_rangeHint(10, 11, 12, 10.2), 'Low is above your entry price.');
+    assert.equal(_rangeHint(10, 11, 9, 12), 'High is below Low.');
+    assert.equal(_rangeHint(10, 11, 12, 9.5), '');
+    assert.equal(_rangeHint(10, 11, null, null), '');
+    assert.equal(_rangeHint(10, null, 12, 9), '');
+});
+
+test('markup: inputs sit at the top of both Calculated Metrics cards and are never locked', () => {
+    for (const p of ['nt-', 'jnl-']) {
+        const title = HTML.indexOf('Calculated Metrics', HTML.indexOf(p === 'nt-' ? 'id="plan-rows"' : 'id="jnl-plan-rows"'));
+        const list = HTML.indexOf('nt-metrics-list', title);
+        for (const id of [p + 'high-during', p + 'low-during', p + 'range-hint']) {
+            const at = HTML.indexOf('id="' + id + '"');
+            assert.ok(at > title && at < list, id + ' above the metrics list');
+        }
+        for (const id of [p + 'high-during', p + 'low-during']) {
+            const at = HTML.indexOf('id="' + id + '"');
+            const tag = HTML.slice(HTML.lastIndexOf('<input', at), HTML.indexOf('>', at));
+            assert.doesNotMatch(tag, /jnl-locked-field|disabled/);
+        }
+    }
+    assert.equal(JNL_CONSTS._JNL_EXEC_IDS.includes('jnl-high-during'), false);
+    const formStart = HTML.indexOf('<form id="trade-form"');
+    const form = HTML.slice(formStart, HTML.indexOf('</form>', formStart));
+    assert.ok(form.includes('id="nt-high-during"') && form.includes('id="nt-low-during"'), 'New Trade reset clears them');
+});
+
+
+test('Reflection High / Low inputs recalc on input', () => {
+    assert.match(HTML, /id="jnl-high-during"[^>]*oninput="_jnlRecalcMetrics\(\)"/);
+    assert.match(HTML, /id="jnl-low-during"[^>]*oninput="_jnlRecalcMetrics\(\)"/);
+});
+
+test('every recalc shows the range hint', () => {
+    assert.match(extractFunction(APP, '_recalcNewMetrics'), /_showRangeHint\('nt-range-hint'/);
+    assert.match(extractFunction(APP, '_jnlRecalcMetrics'), /_showRangeHint\('jnl-range-hint'/);
+    assert.match(extractFunction(JNL, '_jnlRecalcMetrics'), /_showRangeHint\('jnl-range-hint'/);
+});
+
+test('option: entry 2.10, stop 1.60, H 2.80, L 1.90 → $50.00 / $20.00 / $70.00 per contract', () => {
+    const m = _computeTradeMetrics(2.10, 2.60, 1, 'long', 0, [], [{ price: 1.60 }], 'option', { high: 2.80, low: 1.90 });
+    const t = _applyMetrics('metric-', m);
+    assert.equal(t('trade-risk'), '$50.00 / contract');
+    assert.equal(t('drawdown'), '$20.00 / contract');
+    assert.equal(t('runup'), '$70.00 / contract');
+    near(m.drawdown, 0.2);                                   // stored per share
+});
+
+test('Reflection open trade: Drawdown and Runup show —, not "Add ... price"', () => {
+    const document = metricsDoc();
+    document.getElementById('jnl-trade-type').value = 'long';
+    const fns = sandbox(JNL, ['_jnlRecalcMetrics'], {
+        document, journalData: { trades: [{ id: 5, exitPrice: null, exitTime: null }] },
+        window: { _jnlSelectedTradeId: 5, _isOpenTrade: t => !t.exitTime || t.exitPrice == null },
+        _computeTradeMetrics: () => metrics({ entry: 10, exit: 11 }),
+        _applyMetrics: load(['_applyMetrics'], { document })._applyMetrics,
+        _sfId: () => null, _getRowData: () => [], _getPlanStops: () => [], _showRangeHint() {}, _renderPlanSummary() {},
+        _updatePnlSummary() {}, _jnlUpdatePctGains() {},
+    });
+    fns._jnlRecalcMetrics();
+    assert.equal(document.els['jnl-metric-drawdown'].textContent, '—');
+    assert.equal(document.els['jnl-metric-runup'].textContent, '—');
+});
