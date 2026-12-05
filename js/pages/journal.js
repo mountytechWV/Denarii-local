@@ -90,7 +90,7 @@
                 'jnl-quantity', 'jnl-entry-price', 'jnl-exit-price',
                 'jnl-entry-time', 'jnl-exit-time', 'jnl-commission-fees',
                 'jnl-option-action', 'jnl-option-type', 'jnl-strike', 'jnl-expiry',
-                'jnl-broker-account'
+                'jnl-broker-account', 'jnl-high-during', 'jnl-low-during'
             ];
             var core = {};
             _coreIds.forEach(function(id) {
@@ -147,6 +147,9 @@
     var _JNL_EXEC_IDS = ['jnl-quantity', 'jnl-entry-price', 'jnl-exit-price',
                          'jnl-entry-time', 'jnl-exit-time', 'jnl-commission-fees'];
     var _JNL_PNL_IDS  = _JNL_EXEC_IDS.concat(['jnl-trade-type', 'jnl-asset-type']);
+    // High / Low during the trade (Phase B). Never locked, also on Webull
+    // trades; written back only when changed, like the execution fields.
+    var _JNL_RANGE_FIELDS = { 'jnl-high-during': 'highDuringTrade', 'jnl-low-during': 'lowDuringTrade' };
 
     function _jnlFmtLocal(iso) {
         if (!iso) return '';
@@ -158,7 +161,7 @@
 
     function _jnlReadExecInputs() {
         var vals = {};
-        _JNL_PNL_IDS.forEach(function(id) {
+        _JNL_PNL_IDS.concat(Object.keys(_JNL_RANGE_FIELDS)).forEach(function(id) {
             var el = document.getElementById(id);
             if (el) vals[id] = el.value;
         });
@@ -387,8 +390,15 @@
             stopLosses    = trade.stopLosses || [];
         }
 
+        // High / Low: only a changed input is written (blank -> null), so a
+        // notes-only save leaves the trade's shape untouched.
+        Object.keys(_JNL_RANGE_FIELDS).forEach(function(id) {
+            if (_chg(id)) trade[_JNL_RANGE_FIELDS[id]] = _sfId(id);
+        });
+
         if (!stayOpen) {
-            var m = _computeTradeMetrics(trade.entryPrice, trade.exitPrice, trade.quantity, trade.type, trade.commissionFees, profitTargets, stopLosses, trade.assetType);
+            var m = _computeTradeMetrics(trade.entryPrice, trade.exitPrice, trade.quantity, trade.type, trade.commissionFees, profitTargets, stopLosses, trade.assetType,
+                { high: trade.highDuringTrade, low: trade.lowDuringTrade });
             trade.drawdown          = m.drawdown;
             trade.runup             = m.runup;
             if (_planRowsPresent) {
@@ -914,6 +924,10 @@
         const _openForExit = trade.exitPrice == null || !trade.exitTime;
         document.getElementById('jnl-exit-time').value       = _openForExit ? '' : _jnlFmtLocal(trade.exitTime);
         document.getElementById('jnl-commission-fees').value = trade.commissionFees ?? '';
+        Object.keys(_JNL_RANGE_FIELDS).forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.value = trade[_JNL_RANGE_FIELDS[id]] ?? '';
+        });
         _jnlLoaded = _jnlReadExecInputs();
         _jnlShowOpenHint(false);
 
@@ -1056,7 +1070,7 @@
          'jnl-quantity', 'jnl-entry-price', 'jnl-exit-price',
          'jnl-entry-time', 'jnl-exit-time', 'jnl-commission-fees',
          'jnl-option-action', 'jnl-option-type', 'jnl-strike', 'jnl-expiry',
-         'jnl-broker-account'].forEach(function(id) {
+         'jnl-broker-account', 'jnl-high-during', 'jnl-low-during'].forEach(function(id) {
             var el = document.getElementById(id);
             if (!el || el.dataset.jnlDraftBound) return;
             el.dataset.jnlDraftBound = '1';
@@ -1946,14 +1960,16 @@
             _sfId('jnl-commission-fees') || 0,
             _getRowData('jnl-plan-rows', 'target-price', 'target-qty'),
             _getPlanStops('jnl-plan-rows'),
-            (document.getElementById('jnl-asset-type') || {}).value || 'stock'
+            (document.getElementById('jnl-asset-type') || {}).value || 'stock',
+            { high: _sfId('jnl-high-during'), low: _sfId('jnl-low-during') }
         );
         // A trade still open in storage has no realized metrics yet; an
         // unsaved exit price must not preview them.
         var stored = (journalData.trades || []).find(function(t) { return t.id === window._jnlSelectedTradeId; });
         var storedOpen = !!stored && typeof window._isOpenTrade === 'function' && window._isOpenTrade(stored);
         if (storedOpen) {
-            m = Object.assign({}, m, { netPnl: null, realizedRMultiple: null, runup: null, drawdown: null });
+            m = Object.assign({}, m, { netPnl: null, realizedRMultiple: null, runup: null, drawdown: null,
+                runupNeedsData: false, drawdownNeedsData: false });
         }
         _applyMetrics('jnl-metric-', m);
         if (typeof _renderPlanSummary === 'function') _renderPlanSummary('jnl-plan-rows', m);

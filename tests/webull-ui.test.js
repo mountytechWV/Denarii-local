@@ -103,7 +103,7 @@ function mergeHarness(trades, primaryId, stubs) {
     const calls = { saved: [], deleted: [], alerts: [] };
     const names = ['_isOpenTrade', '_dashUnionOrderIds', '_dashCheckMergeCompat', '_dashExpandTradeToFills',
         '_contractMultiplier', 'deriveTradeSummaryFromFills', 'finalizeTradeSummary',
-        '_dashTradesTabActive', '_dashVisibleSelectedIds', '_dashPruneToVisible', '_roundTradeForSave', 'dashConfirmMerge'];
+        '_dashTradesTabActive', '_dashVisibleSelectedIds', '_dashPruneToVisible', '_roundTradeForSave', '_dashMergedPriceRange', 'dashConfirmMerge'];
     // The selected rows are the visible Trades-tab rows (Batch A2 visible-only backstop).
     const code = 'var journalData = jd; var _dashSelectedIds = sel; var _dashMergePrimaryId = pid;\n' +
         'var _dashMergePickerActive = true; var _dashVisibleIds = Array.from(sel);\n' +

@@ -856,7 +856,7 @@ function ntBuildHarness(exitPrice) {
         'entry-price': el({ value: '10.10' }), 'exit-price': el({ value: exitPrice }), 'commission-fees': el({ value: '0' }),
         'entry-time': el({ value: '2026-10-27T10:00' }), 'exit-time': el({ value: '2026-10-27T11:00' }), 'asset-type': el({ value: 'stock' }),
     };
-    return sandbox([[SRC.app, ['_ntBuildTrade', '_roundTradeForSave', '_contractMultiplier']]], {
+    return sandbox([[SRC.app, ['_ntBuildTrade', '_roundTradeForSave', '_contractMultiplier', '_sf', '_sfId']]], {
         WebullSync, document: fakeDocument(els), _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         selectedStrategyForTrade: null, _ntFillsEnabled: false, _ntGetTagsFromRows: () => [], _ntGetNotes: () => '',
         finalizeTradeSummary: t => t,

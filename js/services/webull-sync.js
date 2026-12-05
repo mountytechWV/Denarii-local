@@ -518,7 +518,7 @@
 
     function roundSlice(s) {
         for (const k of ['pnl', 'grossPnl', 'commissionFees']) if (k in s) s[k] = roundTo(s[k], MONEY_DP);
-        for (const k of ['entryPrice', 'exitPrice']) if (k in s) s[k] = roundTo(s[k], PRICE_DP);
+        for (const k of ['entryPrice', 'exitPrice', 'highDuringTrade', 'lowDuringTrade']) if (k in s) s[k] = roundTo(s[k], PRICE_DP);
         return s;
     }
 

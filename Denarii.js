@@ -4277,7 +4277,8 @@
             return assetType === 'option' ? 100 : 1;
         }
 
-        function _computeTradeMetrics(entry, exit_, qty, side, comm, targets, stops, assetType) {
+        // range: optional { high, low } price range during the trade (per share).
+        function _computeTradeMetrics(entry, exit_, qty, side, comm, targets, stops, assetType, range) {
             var mult = _contractMultiplier(assetType);
             const firstPrice = (arr) =>
                 (Array.isArray(arr) && arr.length > 0 && arr[0].price != null) ? arr[0].price : null;
@@ -4319,12 +4320,18 @@
                 if (riskDollars > 0) realizedRMultiple = netPnl / riskDollars;
             }
 
-            let drawdown = null, runup = null;
+            // Drawdown / runup from the High / Low during the trade, closed
+            // trades only. A missing price sets the matching NeedsData flag.
+            let drawdown = null, runup = null, drawdownNeedsData = false, runupNeedsData = false;
             if (entry != null && exit_ != null) {
-                const adv = side === 'long' ? entry - exit_ : exit_ - entry;
-                const fav = side === 'long' ? exit_ - entry : entry - exit_;
-                if (adv > 0) drawdown = adv;
-                if (fav > 0) runup = fav;
+                const high = range && range.high != null ? range.high : null;
+                const low  = range && range.low  != null ? range.low  : null;
+                const advPrice = side === 'long' ? low : high;
+                const favPrice = side === 'long' ? high : low;
+                if (advPrice != null) drawdown = Math.max(0, side === 'long' ? entry - advPrice : advPrice - entry);
+                else drawdownNeedsData = true;
+                if (favPrice != null) runup = Math.max(0, side === 'long' ? favPrice - entry : entry - favPrice);
+                else runupNeedsData = true;
             }
 
             var totalPlannedRisk = null;
@@ -4332,7 +4339,9 @@
                 totalPlannedRisk = tradeRisk * qty * mult;
             }
 
-            return { initialTarget: initTarget, tradeRisk, plannedRMultiple, plannedRBlended, plannedRNeedsQty, realizedRMultiple, drawdown, runup, totalPlannedRisk, netPnl };
+            var unitLabel = assetType === 'option' ? 'contract' : 'share';
+
+            return { initialTarget: initTarget, tradeRisk, plannedRMultiple, plannedRBlended, plannedRNeedsQty, realizedRMultiple, drawdown, runup, drawdownNeedsData, runupNeedsData, unitLabel, totalPlannedRisk, netPnl };
         }
 
         // ──────────────────────────────────────────────────────────────────────
@@ -4852,7 +4861,8 @@
                 _sfId('commission-fees') || 0,
                 _getRowData('plan-rows', 'target-price', 'target-qty'),
                 _getPlanStops('plan-rows'),
-                (document.getElementById('asset-type') || {}).value || 'stock'
+                (document.getElementById('asset-type') || {}).value || 'stock',
+                { high: _sfId('nt-high-during'), low: _sfId('nt-low-during') }
             );
             _applyMetrics('metric-', _m);
             _ntUpdateMetricGain();
@@ -4867,7 +4877,8 @@
                 _sfId('jnl-commission-fees') || 0,
                 _getRowData('jnl-plan-rows', 'target-price', 'target-qty'),
                 _getPlanStops('jnl-plan-rows'),
-                (document.getElementById('jnl-asset-type') || {}).value || 'stock'
+                (document.getElementById('jnl-asset-type') || {}).value || 'stock',
+                { high: _sfId('jnl-high-during'), low: _sfId('jnl-low-during') }
             );
             _applyMetrics('jnl-metric-', _m);
             _renderPlanSummary('jnl-plan-rows', _m);
@@ -4876,7 +4887,7 @@
         // Initialize planning rows and live listeners for the new trade form
         (function () {
             _rehydratePlanRows('plan-rows');
-            ['entry-price', 'exit-price', 'quantity', 'commission-fees'].forEach(function (id) {
+            ['entry-price', 'exit-price', 'quantity', 'commission-fees', 'nt-high-during', 'nt-low-during'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('input', _recalcNewMetrics);
             });
@@ -4915,7 +4926,8 @@
                 'trade-broker-account','asset-type','symbol','trade-type',
                 'quantity','entry-price','exit-price','entry-time','exit-time',
                 'commission-fees','setup-type',
-                'option-action','option-type-input','strike-input','expiry-input'
+                'option-action','option-type-input','strike-input','expiry-input',
+                'nt-high-during','nt-low-during'
             ];
             var core = {};
             ids.forEach(function(id) {
@@ -5024,7 +5036,8 @@
 
             var profitTargets = _getRowData('plan-rows', 'target-price', 'target-qty');
             var stopLosses    = _getPlanStops('plan-rows');
-            var tm = isOpen ? {} : _computeTradeMetrics(entryPrice, exitPrice, quantity, tradeType, commissionFees, profitTargets, stopLosses, assetType);
+            var tm = isOpen ? {} : _computeTradeMetrics(entryPrice, exitPrice, quantity, tradeType, commissionFees, profitTargets, stopLosses, assetType,
+                { high: _sfId('nt-high-during'), low: _sfId('nt-low-during') });
 
             // Skip strategy scoring for open trades — pnl is not yet known
             // Only the "Always" rules are shown here; the others stay unanswered.
@@ -5080,8 +5093,11 @@
                 commissionFees:  commissionFees,
                 profitTargets:   profitTargets,
                 stopLosses:      stopLosses,
-                drawdown:          tm.drawdown || null,
-                runup:             tm.runup || null,
+                drawdown:          tm.drawdown ?? null,
+                runup:             tm.runup ?? null,
+                // Always present so an update clears a removed value.
+                highDuringTrade:   _sfId('nt-high-during'),
+                lowDuringTrade:    _sfId('nt-low-during'),
                 initialTarget:     tm.initialTarget || null,
                 tradeRisk:         tm.tradeRisk || null,
                 plannedRMultiple:  tm.plannedRMultiple || null,
@@ -10535,6 +10551,17 @@
             updateDashboard();
         }
 
+        // Phase B: a merge keeps the highest High and the lowest Low of all
+        // the merged trades. Null when none of them has one.
+        function _dashMergedPriceRange(trades) {
+            var high = null, low = null;
+            trades.forEach(function(t) {
+                if (t.highDuringTrade != null && (high == null || t.highDuringTrade > high)) high = t.highDuringTrade;
+                if (t.lowDuringTrade != null && (low == null || t.lowDuringTrade < low)) low = t.lowDuringTrade;
+            });
+            return { high: high, low: low };
+        }
+
         async function dashConfirmMerge() {
             var ids = _dashPruneToVisible();
             var compat = _dashCheckMergeCompat(ids);
@@ -10591,6 +10618,9 @@
 
             primary.fills = combinedFills;
             finalizeTradeSummary(primary);
+            var _range = _dashMergedPriceRange([primary].concat(others));
+            if (_range.high != null) primary.highDuringTrade = _range.high;
+            if (_range.low != null) primary.lowDuringTrade = _range.low;
             _roundTradeForSave(primary);
             primary.notesUpdatedAt = Date.now();
 
