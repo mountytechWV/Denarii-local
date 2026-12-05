@@ -287,9 +287,9 @@
                     var html = rows.map(function(b) {
                         var pnlColor = b.pnl >= 0 ? 'var(--success)' : 'var(--danger)';
                         var avgColor = b.avgPnl >= 0 ? 'var(--success)' : 'var(--danger)';
-                        var highlight = b.avgPnl === bestAvg && bestAvg > 0 ? ' style="background:rgba(34,197,94,0.08);"' : '';
+                        var highlight = b.avgPnl === bestAvg && bestAvg > 0 ? ' class="cvd-best-row" style="background:rgba(34,197,94,0.08);"' : '';
                         return '<tr' + highlight + '>' +
-                            '<td><strong>' + DenariiFilters.esc(b.name) + '</strong></td>' +
+                            '<td><strong>' + DenariiFilters.esc(b.name) + '</strong>' + (highlight ? '<span class="cvd-best-mark">★ Best</span>' : '') + '</td>' +
                             '<td>' + b.count + '</td>' +
                             '<td style="color:' + pnlColor + ';font-weight:600;">' + (b.pnl >= 0 ? '+' : '') + fmt$(b.pnl) + '</td>' +
                             '<td>' + fmtPct(b.winRate) + '</td>' +
@@ -318,10 +318,10 @@
                     var sorted = m.stopAnalysis.slice().sort(function(a, b) { return a.level - b.level; });
                     var rows = sorted.map(function(s) {
                         var isBest = s.level === bestStop.level;
-                        var highlight = isBest ? ' style="background:rgba(34,197,94,0.08);"' : '';
+                        var highlight = isBest ? ' class="cvd-best-row" style="background:rgba(34,197,94,0.08);"' : '';
                         var ytdColor = s.adjustedYTD >= 0 ? 'var(--success)' : 'var(--danger)';
                         return '<tr' + highlight + '>' +
-                            '<td><strong>' + fmt$(s.level) + '</strong></td>' +
+                            '<td><strong>' + fmt$(s.level) + '</strong>' + (highlight ? '<span class="cvd-best-mark">★ Best</span>' : '') + '</td>' +
                             '<td>' + s.breachCount + '</td>' +
                             '<td style="color:var(--success);font-weight:600;">' + fmt$(s.saved) + '</td>' +
                             '<td style="color:' + ytdColor + ';font-weight:600;">' + (s.adjustedYTD >= 0 ? '+' : '') + fmt$(s.adjustedYTD) + '</td>' +

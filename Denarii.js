@@ -455,6 +455,10 @@
             try {
                 if (typeof syncThemeOnSignIn === 'function') await syncThemeOnSignIn(await getAuthRecord());
             } catch(e) {}
+            // Colorblind setting for this local account (localStorage only).
+            try {
+                if (typeof applyCvdOnSignIn === 'function') applyCvdOnSignIn(await getAuthRecord());
+            } catch(e) {}
 
             document.getElementById('login-screen').classList.add('hidden');
             document.getElementById('app-container').classList.add('active');
@@ -11403,6 +11407,8 @@
             }
             return '<div class="kpi-gauge" aria-hidden="true"><svg viewBox="0 0 100 56">'
                 + zone('kpi-zone-loss', 0, 60) + zone('kpi-zone-mid', 60, 120) + zone('kpi-zone-win', 120, 180)
+                + '<text class="kpi-cvd-end" x="14" y="49" text-anchor="start">Loss</text>'
+                + '<text class="kpi-cvd-end" x="86" y="49" text-anchor="end">Win</text>'
                 + needle + '</svg></div>';
         }
 
@@ -11417,7 +11423,7 @@
             if (l > 0) html += '<span class="kpi-bal-loss' + (side === 'win' ? ' kpi-dim' : '') + '" style="width:' + _kpiPct(l / max / 2) + '%;"></span>';
             var ratio = w > 0 && l > 0 && isFinite(w / l) ? '<div class="kpi-ratio">' + (w / l).toFixed(2) + 'R payoff</div>' : '';
             return '<div class="kpi-viz kpi-balance"><div class="kpi-bal-track" aria-hidden="true">' + html
-                + '<span class="kpi-bal-mid"></span></div>' + ratio + '</div>';
+                + '<span class="kpi-bal-mid"></span><span class="kpi-cvd-end kpi-cvd-w">W</span><span class="kpi-cvd-end kpi-cvd-l">L</span></div>' + ratio + '</div>';
         }
 
         // Cumulative P&L in exit-time order, starting at 0. Above

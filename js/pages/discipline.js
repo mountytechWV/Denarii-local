@@ -393,9 +393,9 @@
                     rows.forEach(function(o) { if (o.avgPnl > bestAvg) bestAvg = o.avgPnl; });
                     var html = rows.map(function(o) {
                         var pnlColor = o.pnl >= 0 ? 'var(--success)' : 'var(--danger)';
-                        var highlight = o.avgPnl === bestAvg && bestAvg > 0 ? ' style="background:rgba(34,197,94,0.08);"' : '';
+                        var highlight = o.avgPnl === bestAvg && bestAvg > 0 ? ' class="cvd-best-row" style="background:rgba(34,197,94,0.08);"' : '';
                         return '<tr' + highlight + '>' +
-                            '<td><strong>' + DenariiFilters.esc(o.name) + '</strong></td>' +
+                            '<td><strong>' + DenariiFilters.esc(o.name) + '</strong>' + (highlight ? '<span class="cvd-best-mark">★ Best</span>' : '') + '</td>' +
                             '<td>' + o.days + '</td>' +
                             '<td>' + o.trades + '</td>' +
                             '<td style="color:' + pnlColor + ';font-weight:600;">' + (o.pnl >= 0 ? '+' : '') + fmt$(o.pnl) + '</td>' +

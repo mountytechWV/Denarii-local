@@ -83,7 +83,9 @@
                    (P + (1 - (v - minY) / rY) * (H - P * 2)).toFixed(1);
         });
         var lineColor = cum >= 0 ? 'var(--success)' : 'var(--danger)';
-        var fillColor = cum >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+        var fillColor = (document.documentElement && document.documentElement.getAttribute('data-cvd') === 'on')
+            ? (cum >= 0 ? 'var(--success-soft)' : 'var(--danger-soft)')
+            : (cum >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)');
         var zeroY = (P + (1 - (0 - minY) / rY) * (H - P * 2)).toFixed(1);
         var area = 'M' + coords[0] + ' L' + coords.join(' L') +
             ' L' + (W - P).toFixed(1) + ',' + zeroY + ' L' + P.toFixed(1) + ',' + zeroY + ' Z';

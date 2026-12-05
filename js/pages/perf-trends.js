@@ -580,6 +580,9 @@
                 var cc = getChartTheme();
                 var tc = cc.text, gc = cc.grid;
                 var GREEN = cc.fade('success', 0.75), RED = cc.fade('danger', 0.75);
+                // Colorblind mode: profit is blue and loss orange, so blue and orange
+                // that mean neither go neutral and the Avg Loss line takes the loss color.
+                var CVD = document.documentElement.getAttribute('data-cvd') === 'on', NEUTRAL = cc.fade('textStrong', 0.45);
                 var gb = _state.groupBy;
 
                 // Always return fresh objects — Plotly mutates layout objects in-place
@@ -730,7 +733,7 @@
                         var b = mkBase();
                         b.xaxis = mkAx({type:'category', tickangle:-45, nticks:12});
                         b.yaxis = mkAx();
-                        tryPlot(el, [{x:pks,y:pct,type:'bar',marker:{color:'rgba(96,165,250,0.7)'}}], b);
+                        tryPlot(el, [{x:pks,y:pct,type:'bar',marker:{color:CVD ? NEUTRAL : 'rgba(96,165,250,0.7)'}}], b);
                     }
 
                     // ── Win Rate Trend ────────────────────────────
@@ -777,7 +780,7 @@
                         if (!rk.length) return;
                         var rv = rk.map(function(k){ return prdMap[k].total ? prdMap[k].red/prdMap[k].total*100 : 0; });
                         // Traffic-light coloring: ≤33% red days = good, >66% = bad
-                        var rdColors = rv.map(function(v){ return v<=33 ? GREEN : v<=66 ? 'rgba(251,146,60,0.75)' : RED; });
+                        var rdColors = rv.map(function(v){ return v<=33 ? GREEN : v<=66 ? (CVD ? NEUTRAL : 'rgba(251,146,60,0.75)') : RED; });
                         var b = mkBase({t:10,r:10,b:58,l:52});
                         b.shapes = [{type:'line',x0:0,x1:1,xref:'paper',y0:50,y1:50,yref:'y',
                                       line:{color:cc.ref,width:1,dash:'dot'}}];
@@ -904,7 +907,7 @@
                         var b = mkBase();
                         b.xaxis = mkAx({type:'category'});
                         b.yaxis = mkAx({tickprefix:'$'});
-                        tryPlot(el, [{x:al_x,y:al_y,type:'scatter',mode:'lines+markers',line:{color:'#f97316',width:2},marker:{size:4,color:'#f97316'}}], b);
+                        tryPlot(el, [{x:al_x,y:al_y,type:'scatter',mode:'lines+markers',line:{color:CVD ? cc.danger : '#f97316',width:2},marker:{size:4,color:CVD ? cc.danger : '#f97316'}}], b);
                     }
 
                     // ── Top Strategies Over Time ──────────────────────

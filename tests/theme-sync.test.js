@@ -36,6 +36,8 @@ function box(o) {
     const store = new Map(Object.entries(o.local || {}));
     const client = o.client || fakeSupabase({ user_meta: o.rows || [] }, o.db);
     const applied = [];
+    const attrs = {};
+    if (o.cvdAttr) attrs['data-cvd'] = o.cvdAttr;
     const ctx = {
         console: { log() {}, warn() {}, error() {} },
         setTimeout, clearTimeout, Promise, JSON,
@@ -45,8 +47,14 @@ function box(o) {
             removeItem: k => store.delete(k),
         },
         document: {
-            documentElement: { setAttribute: (_, v) => applied.push(v) },
+            // data-theme goes to applied (as before); other attributes to attrs.
+            documentElement: {
+                setAttribute: (n, v) => { if (n === 'data-theme') applied.push(v); else attrs[n] = String(v); },
+                removeAttribute: n => { delete attrs[n]; },
+                getAttribute: n => (n in attrs ? attrs[n] : null),
+            },
             getElementById: () => null,
+            querySelector: () => null,
             querySelectorAll: () => [],
         },
         SupabaseAuth: {
@@ -55,13 +63,14 @@ function box(o) {
             supabaseGetSession: async () => ({ data: o.sessionUid === null ? null : { user: { id: o.sessionUid || A } } }),
         },
         _denariiSupabaseUid: o.uid === undefined ? A : o.uid,
+        currentAccountId: o.accountId === undefined ? null : o.accountId,
     };
     ctx.window = ctx;
     vm.createContext(ctx);
     const helpers = ['_getSupabaseForBackup', '_themeClientFor', '_fetchAccountTheme', '_saveAccountTheme', '_cloudRowToLocal']
         .map(n => extractFunction(AUTH, n)).join('\n');
     vm.runInContext(helpers + '\n' + THEME, ctx);
-    return { ctx, store, client, applied, get: k => (store.has(k) ? store.get(k) : null) };
+    return { ctx, store, client, applied, attrs, get: k => (store.has(k) ? store.get(k) : null) };
 }
 
 const flush = () => new Promise(r => setTimeout(r, 5));
@@ -304,4 +313,147 @@ test('index.html has the bumped script versions', () => {
     assert.ok(Number(HTML.split('js/theme.js?v=')[1].split('"')[0]) >= 3);
     assert.ok(Number((HTML.split('src="js/auth.js?v=')[1] || '0"').split('"')[0]) >= 42);
     assert.ok(Number((HTML.split('src="Denarii.js?v=')[1] || '0"').split('"')[0]) >= 57);
+});
+
+// ── Colorblind-friendly colors (local only: localStorage, no account sync) ──
+
+const ACC1 = 'acct-1';
+const ACC2 = 'acct-2';
+const themeKeys = b => [...b.store.keys()].filter(k => k.startsWith('denarii-theme'));
+const CVD_FNS = ['isCvdValue', 'initCvd', 'applyCvd', '_currentCvdAccountId', 'toggleCvdFromPopup',
+    '_redrawOpenPageForCvd', 'resolveSignInCvd', 'applyCvdOnSignIn'];
+
+test('turning the switch on saves it locally for this account and sets data-cvd', async () => {
+    const b = box({ accountId: ACC1 });
+    b.ctx.toggleCvdFromPopup();
+    await flush();
+    assert.equal(b.attrs['data-cvd'], 'on');
+    assert.equal(b.get('denarii-cvd'), 'on');
+    assert.equal(b.get('denarii-cvd-owner'), ACC1);
+    assert.equal(b.get('denarii-cvd-pending'), null);
+});
+
+test('the switch never sends anything to an account, even with a cloud uid set', async () => {
+    const b = box({ accountId: ACC1 });
+    b.ctx.toggleCvdFromPopup();
+    b.ctx.toggleCvdFromPopup();
+    await flush();
+    assert.equal(themeWrites(b.client).length, 0);
+    assert.equal(b.client.tables.user_meta.length, 0);
+});
+
+test('turning the switch off removes data-cvd and saves "off"', async () => {
+    const b = box({ accountId: ACC1, cvdAttr: 'on', local: { 'denarii-cvd': 'on', 'denarii-cvd-owner': ACC1 } });
+    b.ctx.toggleCvdFromPopup();
+    assert.equal('data-cvd' in b.attrs, false);
+    assert.equal(b.get('denarii-cvd'), 'off');
+    assert.equal(b.get('denarii-cvd-owner'), ACC1);
+});
+
+test('the switch never touches the theme', async () => {
+    const b = box({ accountId: ACC1, local: { 'denarii-theme': 'harbor-light' } });
+    b.ctx.toggleCvdFromPopup();
+    await flush();
+    assert.deepEqual(b.applied, []);
+    assert.deepEqual(themeKeys(b), ['denarii-theme']);
+    assert.equal(b.get('denarii-theme'), 'harbor-light');
+});
+
+test('no signed-in account: the switch saves locally with no owner', () => {
+    const b = box({ accountId: null });
+    b.ctx.toggleCvdFromPopup();
+    assert.equal(b.get('denarii-cvd'), 'on');
+    assert.equal(b.get('denarii-cvd-owner'), null);
+});
+
+test('missing sync functions cause no errors or warnings', () => {
+    const b = box({ accountId: ACC1 });
+    const warned = [];
+    b.ctx.console.warn = (...a) => warned.push(a);
+    b.ctx.console.error = (...a) => warned.push(a);
+    assert.equal(typeof b.ctx._saveAccountCvd, 'undefined');
+    assert.equal(typeof b.ctx._fetchAccountCvd, 'undefined');
+    b.ctx.toggleCvdFromPopup();
+    b.ctx.applyCvdOnSignIn({ id: ACC1 });
+    b.ctx.initCvd();
+    assert.deepEqual(warned, []);
+});
+
+test('initCvd follows localStorage only', () => {
+    const on = box({ local: { 'denarii-cvd': 'on' } });
+    on.ctx.initCvd();
+    assert.equal(on.attrs['data-cvd'], 'on');
+    const off = box({ cvdAttr: 'on' });
+    off.ctx.initCvd();
+    assert.equal('data-cvd' in off.attrs, false);
+});
+
+test('sign-in: the owner sees their saved choice', () => {
+    const b = box({ local: { 'denarii-cvd': 'on', 'denarii-cvd-owner': ACC1 } });
+    b.ctx.applyCvdOnSignIn({ id: ACC1 });
+    assert.equal(b.attrs['data-cvd'], 'on');
+});
+
+test('sign-in: another account sees it off, and the stored choice is left alone', () => {
+    const b = box({ cvdAttr: 'on', local: { 'denarii-cvd': 'on', 'denarii-cvd-owner': ACC1 } });
+    b.ctx.applyCvdOnSignIn({ id: ACC2 });
+    assert.equal('data-cvd' in b.attrs, false);
+    assert.equal(b.get('denarii-cvd'), 'on');
+    assert.equal(b.get('denarii-cvd-owner'), ACC1);
+});
+
+test('sign-in: a choice with no owner is applied and claimed by this account', () => {
+    const b = box({ local: { 'denarii-cvd': 'on' } });
+    b.ctx.applyCvdOnSignIn({ id: ACC1 });
+    assert.equal(b.attrs['data-cvd'], 'on');
+    assert.equal(b.get('denarii-cvd-owner'), ACC1);
+});
+
+test('sign-in: unknown stored value or no auth record shows it off', () => {
+    const bad = box({ cvdAttr: 'on', local: { 'denarii-cvd': 'maybe' } });
+    bad.ctx.applyCvdOnSignIn({ id: ACC1 });
+    assert.equal('data-cvd' in bad.attrs, false);
+    assert.equal(bad.get('denarii-cvd-owner'), null);
+    const none = box({ cvdAttr: 'on', local: { 'denarii-cvd': 'on', 'denarii-cvd-owner': ACC1 } });
+    none.ctx.applyCvdOnSignIn(null);
+    assert.equal('data-cvd' in none.attrs, false);
+    assert.equal(none.get('denarii-cvd'), 'on');
+});
+
+test('per account: on for one account, off for the next, back on for the first', () => {
+    const b = box({ accountId: ACC1 });
+    b.ctx.toggleCvdFromPopup();
+    b.ctx.applyCvdOnSignIn({ id: ACC2 });
+    assert.equal('data-cvd' in b.attrs, false);
+    b.ctx.applyCvdOnSignIn({ id: ACC1 });
+    assert.equal(b.attrs['data-cvd'], 'on');
+});
+
+test('cvd code never reads or writes the theme, and never syncs', () => {
+    for (const n of CVD_FNS) {
+        const fn = extractFunction(THEME, n);
+        assert.equal(/denarii-theme|themePref|applyTheme|_saveAccountTheme|_fetchAccountTheme/.test(fn), false, n);
+        assert.equal(/_saveAccountCvd|_fetchAccountCvd|_denariiSupabaseUid|supabase|denarii-cvd-pending/i.test(fn), false, n);
+    }
+    assert.equal(/syncCvdOnSignIn|_saveAccountCvd|_fetchAccountCvd/.test(AUTH + THEME), false);
+});
+
+test('unlockApp applies the cvd setting before the app is revealed, guarded', () => {
+    const fn = extractFunction(APP, 'unlockApp');
+    const at = fn.indexOf('applyCvdOnSignIn(');
+    assert.ok(at > 0);
+    assert.ok(at < fn.indexOf("getElementById('login-screen')"));
+    assert.match(fn, /typeof applyCvdOnSignIn === 'function'/);
+    assert.equal(/syncCvdOnSignIn/.test(fn), false);
+});
+
+test('index.html applies data-cvd before first paint and has the switch', () => {
+    const head = HTML.split('</head>')[0];
+    assert.match(head, /localStorage\.getItem\('denarii-cvd'\) === 'on'\) document\.documentElement\.setAttribute\('data-cvd', 'on'\)/);
+    assert.match(HTML, /id="cvd-switch"[^>]*role="switch" aria-checked="false"/);
+    assert.match(HTML, />Colorblind-friendly colors</);
+    assert.match(HTML, />Shows profit in blue and loss in orange, in any theme\.</);
+    assert.ok(Number(HTML.split('js/theme.js?v=')[1].split('"')[0]) >= 4);
+    assert.match(HTML, /src="js\/app\.js\?v=\d+"/);
+    assert.match(read('js/app.js'), /initTheme\(\);\s*initCvd\(\);/);
 });

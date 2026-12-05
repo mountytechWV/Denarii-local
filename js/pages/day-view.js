@@ -103,7 +103,9 @@
         });
 
         var lineColor = cum >= 0 ? 'var(--success)' : 'var(--danger)';
-        var fillColor = cum >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+        var fillColor = (document.documentElement && document.documentElement.getAttribute('data-cvd') === 'on')
+            ? (cum >= 0 ? 'var(--success-soft)' : 'var(--danger-soft)')
+            : (cum >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)');
 
         // Zero line
         var zeroY = (PAD + (1 - (0 - minY) / rangeY) * (H - PAD * 2)).toFixed(1);

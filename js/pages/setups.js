@@ -702,7 +702,11 @@
                 var cc = getChartTheme();
                 var tc = cc.text, gc = cc.grid;
                 var GREEN = cc.fade('success', 0.75), RED = cc.fade('danger', 0.75), BLUE = 'rgba(96,165,250,0.75)';
+                // Colorblind mode: profit is blue, so count bars go neutral.
+                if (document.documentElement.getAttribute('data-cvd') === 'on') BLUE = cc.fade('textStrong', 0.45);
                 var SERIES_COLORS = ['#60a5fa','#34d399','#f472b6','#fbbf24','#a78bfa','#f97316','#38bdf8','#4ade80'];
+                // ...and series lines drop blue / orange so none reads as profit / loss.
+                if (document.documentElement.getAttribute('data-cvd') === 'on') SERIES_COLORS = ['#94a3b8','#34d399','#f472b6','#fbbf24','#a78bfa','#e879f9','#2dd4bf','#4ade80'];
 
                 function mkAx(extra) {
                     return Object.assign(

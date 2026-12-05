@@ -217,6 +217,19 @@
     --header-scrim-mid:  55%;
 }
 
+/* Colorblind-friendly colors (js/theme.js sets data-cvd="on"): profit blue,
+   loss orange. Each clears 5:1 on --card-bg, --bg-card and its own 12% tint
+   (dark themes 5.6:1, so it holds under protan simulation too); profit and
+   loss sit about 14 L* apart. --*-soft / --*-text follow from these. Without
+   the attribute nothing here applies. (0,3,0) beats both theme layers. */
+:root[data-cvd="on"][data-theme="denarii-forged"] { --success: #9FD2FF; --on-success: #111111; --danger: #FE8167; --on-danger: #111111; }
+:root[data-cvd="on"][data-theme="soft-dark"]      { --success: #BDDFFE; --on-success: #111111; --danger: #FF9B52; --on-danger: #111111; }
+:root[data-cvd="on"][data-theme="harbor-light"]   { --success: #002F62; --on-success: #FFFFFF; --danger: #7E3F02; --on-danger: #FFFFFF; }
+:root[data-cvd="on"][data-theme="sage-journal"]   { --success: #013A76; --on-success: #FFFFFF; --danger: #924A03; --on-danger: #FFFFFF; }
+:root[data-cvd="on"][data-theme="dawn-ember"]     { --success: #013C79; --on-success: #FFFFFF; --danger: #9A4602; --on-danger: #FFFFFF; }
+:root[data-cvd="on"][data-theme="warm-midnight"]  { --success: #A6D5FE; --on-success: #111111; --danger: #FE8B29; --on-danger: #111111; }
+:root[data-cvd="on"][data-theme="blush-power"]    { --success: #013871; --on-success: #FFFFFF; --danger: #8C4703; --on-danger: #FFFFFF; }
+
 /* ── L2 · COMPONENT ──────────────────────────────────────────────── */
 :root {
     --btn-h:          var(--ds-control-h);
@@ -4109,3 +4122,73 @@ main.workspace > .workspace-topbar::before {
 .help-credit--first { margin-top: var(--ds-space-4); }
 .help-credit a { color: var(--info-text); }
 .chart-credit { margin-top: 6px; }
+
+/* ── Colorblind-friendly colors: fixes that apply only with data-cvd="on" ──
+   Off, none of these match, so every theme looks as before. */
+/* Forged pins green/red badges with [data-theme] rules; use the shared
+   formulas (identical to the rules above in the other themes). */
+:root[data-cvd="on"] .badge-edge       { background: var(--success-soft); color: var(--success-text); }
+:root[data-cvd="on"] .badge-leak       { background: var(--danger-soft);  color: var(--danger-text); }
+:root[data-cvd="on"] .badge-bleeding   { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger-text); }
+:root[data-cvd="on"] .badge-hemorrhage { background: color-mix(in srgb, var(--danger) 32%, transparent); color: var(--danger-text); }
+/* Blush pins P&L text (stat cards incl. Account Value, trade P&L cells) to
+   fixed green/crimson; the only theme that does. */
+:root[data-cvd="on"][data-theme="blush-power"] .stat-value.positive,
+:root[data-cvd="on"][data-theme="blush-power"] .trade-pnl.profit { color: var(--success); }
+:root[data-cvd="on"][data-theme="blush-power"] .stat-value.negative,
+:root[data-cvd="on"][data-theme="blush-power"] .trade-pnl.loss { color: var(--danger); }
+/* Forged and Blush paint .btn-success with a fixed green gradient. */
+:root[data-cvd="on"]:is([data-theme="denarii-forged"], [data-theme="blush-power"]) .btn-success:not(.btn-primary) { background: var(--success); }
+/* Profit Factor gauge: --warning is orange in several themes and would merge
+   with the orange loss zone; the middle zone goes neutral. */
+:root[data-cvd="on"] .kpi-zone-mid { stroke: var(--border-strong); }
+/* Fixed white text on --danger: the dark themes' orange is light. */
+:root[data-cvd="on"] .wb-skip-badge,
+:root[data-cvd="on"] .rv-snap-remove-btn:hover { color: var(--on-danger); }
+/* Non-colour cues. The markup is always there; off, it stays hidden.
+   Profit Factor gauge "Loss" / "Win" (SVG text inside the arc ends) and
+   Avg Win / Loss bar "W" / "L" beside the track ends; neither adds height. */
+.kpi-cvd-end,
+.cvd-best-mark { display: none; }
+:root[data-cvd="on"] .kpi-cvd-end { display: inline; }
+.kpi-gauge .kpi-cvd-end {
+    font-family: var(--ds-font-body);
+    font-size: 9px;
+    font-weight: var(--ds-weight-bold);
+    fill: var(--text-muted);
+}
+/* The 9px is in viewBox units: rendered size is 9 x min(card / 100, svg height / 56).
+   Over 110px the 58px-tall svg gives about 9.3px; at 110px and under the svg is
+   46px tall (about 7.4px), so hide the labels there instead of shrinking them. */
+/* Balance bar: W before the track, L after it, centred on its line. The labels
+   stay out of flow; the track's side margins make room, so nothing overlaps the
+   payoff text and the card keeps its height. */
+:root[data-cvd="on"] .kpi-bal-track { margin: 0 14px; }
+.kpi-bal-track .kpi-cvd-end {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--ds-font-body);
+    font-size: 10px;
+    font-weight: var(--ds-weight-bold);
+    line-height: 1;
+    color: var(--text-muted);
+}
+.kpi-bal-track .kpi-cvd-w { right: calc(100% + 4px); }
+.kpi-bal-track .kpi-cvd-l { left: calc(100% + 4px); }
+@container (max-width: 110px) {
+    :root[data-cvd="on"] .kpi-gauge .kpi-cvd-end,
+    :root[data-cvd="on"] .kpi-bal-track .kpi-cvd-end { display: none; }
+    :root[data-cvd="on"] .kpi-bal-track { margin: 0; }
+}
+/* Best rows (Risk, Discipline, Timing): "★ Best" marker, and a neutral tint
+   in place of the inline green (hence !important). */
+:root[data-cvd="on"] tr.cvd-best-row { background: color-mix(in srgb, var(--text-primary) 7%, transparent) !important; }
+:root[data-cvd="on"] .cvd-best-mark {
+    display: inline-block;
+    margin-left: 6px;
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-bold);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
