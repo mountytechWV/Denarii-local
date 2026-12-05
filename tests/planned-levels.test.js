@@ -200,6 +200,23 @@ test('blended / needs-Qty flags are never saved', () => {
     }
 });
 
+test('A2 layout: one grid head, Stop row with a display-only qty, "+ Add target" and Planned R in the foot', () => {
+    const sec = extractFunction(APP, '_planSection');
+    assert.match(sec, /plan-grid-head"><span><\/span><span>Price<\/span><span>Qty<\/span><span>R \/ Risk<\/span>/);
+    assert.match(sec, /<span class="plan-stop-qty" aria-hidden="true">—<\/span>/);
+    assert.ok(!/plan-target-head/.test(sec));
+    assert.match(sec, /<div class="plan-foot">.*\+ Add target.*plan-summary-label">Planned R</s);
+    assert.ok(!/plan-stop-qty/.test(extractFunction(APP, '_getPlanStops')), 'stop qty is never read for saving');
+    assert.match(extractFunction(APP, '_recalcPlanRowRR'), /rr\.toFixed\(2\) \+ 'R'/);
+});
+
+test('A3 / B5 / B6 pieces are not in this batch', () => {
+    for (const name of ['_planLevelTotals', '_setPlanCell', '_fmtPlanMoney', '_fmtPlanPct']) {
+        assert.ok(!APP.includes('function ' + name + '('), name);
+    }
+    for (const cls of ['plan-total', 'plan-pct', 'plan-reward']) assert.ok(!APP.includes(cls), cls);
+});
+
 // ── 4. Round trips through the real builder ─────────────────────────────────
 // A tiny DOM: enough HTML parsing for the Planned Levels markup, class / id
 // selectors, closest, and bubbling input events.

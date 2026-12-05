@@ -1329,11 +1329,122 @@ main.workspace > .workspace-topbar::before {
 @media (max-width: 1399.98px) {
     :is(#trade-form, #journal-editor-form) .jnl-planning-metrics-row { grid-template-columns: minmax(0, 1fr); }
 }
-:is(#plan-rows, #jnl-plan-rows) .plan-row input {
-    height: var(--ds-control-h);
-    padding: 0 10px;
+/* Planned Levels: helper line, one Stop Loss field, T1/T2 target rows.
+   Built by _planSection / _makePlanTargetRow in Denarii.js. */
+:is(#trade-form, #journal-editor-form) .plan-title { margin-bottom: 2px; }
+:is(#trade-form, #journal-editor-form) .plan-help {
+    margin-bottom: var(--ds-space-3);
+    font-size: var(--ds-text-sm);
+    color: var(--text-secondary);
 }
-:is(#plan-rows, #jnl-plan-rows) .plan-rr { font-variant-numeric: tabular-nums; }
+:is(#plan-rows, #jnl-plan-rows) input { width: 100%; min-width: 0; }
+/* Header, Stop row and target rows share one grid:
+   row label | Price | Qty | R / Risk | remove. */
+:is(#plan-rows, #jnl-plan-rows) {
+    --plan-label-w: 44px;
+    --plan-gap: var(--ds-space-2);
+    --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 128px var(--ds-control-h-sm);
+}
+:is(#plan-rows, #jnl-plan-rows) :is(.plan-grid-head, .plan-stop-line, .plan-row) {
+    display: grid;
+    grid-template-columns: var(--plan-cols);
+    gap: var(--plan-gap);
+    align-items: center;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-grid-head { margin-bottom: 6px; }
+/* Header and row labels: the page's muted uppercase field label. */
+:is(#trade-form, #journal-editor-form) :is(#plan-rows, #jnl-plan-rows) :is(.plan-grid-head > span, .plan-stop-label, .plan-row-label) {
+    display: block;
+    margin: 0;
+    font-size: var(--ds-text-xs);
+    font-weight: var(--ds-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+:is(#trade-form, #journal-editor-form) :is(#plan-rows, #jnl-plan-rows) .plan-stop-label { color: var(--danger); }
+:is(#trade-form, #journal-editor-form) :is(#plan-rows, #jnl-plan-rows) .plan-row-label { color: var(--success); }
+:is(#plan-rows, #jnl-plan-rows) .plan-stop-qty { padding-left: 12px; color: var(--text-muted); }
+:is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr) {
+    font-size: var(--ds-text-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-stop-risk { color: var(--text-secondary); }
+:is(#plan-rows, #jnl-plan-rows) .plan-rr { font-weight: var(--ds-weight-semibold); }
+:is(#plan-rows, #jnl-plan-rows) .plan-target-rows { margin-top: var(--plan-gap); }
+:is(#plan-rows, #jnl-plan-rows) .plan-row { margin-bottom: var(--plan-gap); }
+:is(#plan-rows, #jnl-plan-rows) .plan-stops-note {
+    margin: 4px 0 0 calc(var(--plan-label-w) + var(--plan-gap));
+    font-size: var(--ds-text-xs);
+    color: var(--text-muted);
+}
+/* + Add target under the Price column; Planned R right-aligned on the same line. */
+:is(#plan-rows, #jnl-plan-rows) .plan-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--plan-gap) var(--ds-space-3);
+    margin-top: var(--ds-space-1);
+    padding-left: calc(var(--plan-label-w) + var(--plan-gap));
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-add-target {
+    height: var(--ds-control-h-sm);
+    padding: 0 12px;
+    font-size: var(--ds-text-sm);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    box-shadow: none;
+    transform: none;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-add-target:hover {
+    background: var(--surface-active);
+    border-color: var(--border-strong);
+    transform: none;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-summary {
+    margin-left: auto;
+    font-size: var(--ds-text-base);
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-summary-value {
+    margin-left: 6px;
+    font-weight: var(--ds-weight-bold);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+:is(#plan-rows, #jnl-plan-rows) .plan-qty-hint {
+    margin-top: 4px;
+    text-align: right;
+    font-size: var(--ds-text-xs);
+    color: var(--text-muted);
+}
+/* Narrow cards: tighter label and R / Risk columns, still one line per row. */
+@media (max-width: 480px) {
+    :is(#plan-rows, #jnl-plan-rows) {
+        --plan-label-w: 36px;
+        --plan-gap: 6px;
+        --plan-cols: var(--plan-label-w) minmax(0, 3fr) minmax(0, 2fr) 96px var(--ds-control-h-sm);
+    }
+    :is(#plan-rows, #jnl-plan-rows) :is(.plan-stop-risk, .plan-rr) { font-size: var(--ds-text-xs); }
+}
+/* Really small screens: R / Risk may wrap to two lines. */
+@media (max-width: 360px) {
+    :is(#plan-rows, #jnl-plan-rows) {
+        --plan-label-w: 32px;
+        --plan-gap: 4px;
+        --plan-cols: var(--plan-label-w) minmax(0, 1fr) minmax(0, 52px) 72px var(--ds-control-h-sm);
+    }
+    :is(#plan-rows, #jnl-plan-rows) .plan-stop-risk { white-space: normal; }
+}
 
 /* Label/value stat list: planned figures down the left, realized down the right. */
 :is(#trade-form, #journal-editor-form) .nt-metrics-list {

@@ -3935,16 +3935,20 @@
             if (!c.querySelector('.plan-target-rows')) {
                 c.classList.add('plan-levels');
                 c.innerHTML =
+                    '<div class="plan-grid-head"><span></span><span>Price</span><span>Qty</span><span>R / Risk</span><span></span></div>' +
                     '<div class="plan-stop-line">' +
-                    '<label class="plan-stop-label" for="' + containerId + '-stop">Stop Loss</label>' +
+                    '<label class="plan-stop-label" for="' + containerId + '-stop">Stop</label>' +
                     '<input type="number" class="plan-stop-price" id="' + containerId + '-stop" placeholder="Stop" step="0.01">' +
-                    '<span class="plan-stop-risk">Risk: --</span>' +
+                    '<span class="plan-stop-qty" aria-hidden="true">—</span>' +
+                    '<span class="plan-stop-risk">—</span>' +
+                    '<span></span>' +
                     '</div>' +
                     '<div class="plan-stops-note" style="display:none;"></div>' +
-                    '<div class="plan-target-head"><span>Target</span><span>Price</span><span>Qty</span><span>R</span><span></span></div>' +
                     '<div class="plan-target-rows"></div>' +
+                    '<div class="plan-foot">' +
                     '<button type="button" class="btn btn-small plan-add-target" onclick="addPlanRow(\'' + containerId + '\')">+ Add target</button>' +
-                    '<div class="plan-summary"><span class="plan-summary-label">Planned R:</span> <span class="plan-summary-value">--</span></div>' +
+                    '<div class="plan-summary"><span class="plan-summary-label">Planned R</span> <span class="plan-summary-value">—</span></div>' +
+                    '</div>' +
                     '<div class="plan-qty-hint" style="display:none;">Add Qty to each target for a blended R.</div>';
                 c.querySelector('.plan-stop-price').addEventListener('input', function () { _getRecalcFn(c)(); });
             }
@@ -3958,7 +3962,7 @@
                 '<span class="plan-row-label"></span>' +
                 '<input type="number" class="target-price" placeholder="Price" step="0.01" aria-label="Target price">' +
                 '<input type="number" class="target-qty" placeholder="Qty" step="1" min="0" aria-label="Target qty">' +
-                '<span class="plan-rr">--</span>' +
+                '<span class="plan-rr">—</span>' +
                 '<button type="button" class="btn btn-small plan-remove-btn" onclick="removePlanRow(this)" aria-label="Remove target" ' +
                 'style="background:var(--danger);color:var(--on-danger);">×</button>';
             if (targetPrice != null && targetPrice !== '') div.querySelector('.target-price').value = targetPrice;
@@ -3991,12 +3995,12 @@
             var sl = c ? _sf(c.querySelector('.plan-stop-price')) : null;
             var ctx = _planContext(rowEl);
             var entry = ctx.entry, side = ctx.side;
-            if (tp == null || sl == null || entry == null) { rrSpan.textContent = '--'; rrSpan.style.color = 'var(--text-secondary)'; return; }
+            if (tp == null || sl == null || entry == null) { rrSpan.textContent = '—'; rrSpan.style.color = 'var(--text-secondary)'; return; }
             var risk = side === 'long' ? entry - sl : sl - entry;
             var reward = side === 'long' ? tp - entry : entry - tp;
-            if (risk <= 0) { rrSpan.textContent = '--'; rrSpan.style.color = 'var(--text-secondary)'; return; }
+            if (risk <= 0) { rrSpan.textContent = '—'; rrSpan.style.color = 'var(--text-secondary)'; return; }
             var rr = reward / risk;
-            rrSpan.textContent = rr.toFixed(1) + 'R';
+            rrSpan.textContent = rr.toFixed(2) + 'R';
             rrSpan.style.color = rr >= 1 ? 'var(--success)' : 'var(--warning)';
         }
 
@@ -4011,8 +4015,8 @@
             var sl = _sf(c.querySelector('.plan-stop-price'));
             var risk = (ctx.entry != null && sl != null) ? (ctx.side === 'long' ? ctx.entry - sl : sl - ctx.entry) : null;
             riskEl.textContent = (risk != null && risk > 0)
-                ? 'Risk: $' + (risk * _contractMultiplier(ctx.assetType)).toFixed(2) + (ctx.assetType === 'option' ? ' / contract' : ' / share')
-                : 'Risk: --';
+                ? '$' + (risk * _contractMultiplier(ctx.assetType)).toFixed(2) + (ctx.assetType === 'option' ? ' / contract' : ' / share')
+                : '—';
         }
 
         // Row R, Risk, and the Planned R line under the targets.
@@ -4023,8 +4027,8 @@
             var label = c.querySelector('.plan-summary-label');
             var val = c.querySelector('.plan-summary-value');
             var hint = c.querySelector('.plan-qty-hint');
-            if (label) label.textContent = m && m.plannedRBlended ? 'Planned R (blended):' : 'Planned R:';
-            if (val) val.textContent = m && m.plannedRMultiple != null ? m.plannedRMultiple.toFixed(2) + 'R' : '--';
+            if (label) label.textContent = m && m.plannedRBlended ? 'Planned R (blended)' : 'Planned R';
+            if (val) val.textContent = m && m.plannedRMultiple != null ? m.plannedRMultiple.toFixed(2) + 'R' : '—';
             if (hint) hint.style.display = m && m.plannedRNeedsQty ? '' : 'none';
         }
 

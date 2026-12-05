@@ -227,8 +227,8 @@ test('Asset Type switch Stock -> Option refreshes the x100 metrics without anoth
 });
 
 test('Calculated Metrics use one empty placeholder (—)', () => {
-    // Planned Levels placeholders change with the Planned Levels redesign (later batch).
-    ['_applyMetrics', '_updatePnlSummary'].forEach(n =>
+    ['_applyMetrics', '_updatePnlSummary', '_planSection', '_makePlanTargetRow',
+        '_recalcPlanRowRR', '_recalcAllPlanRowRR', '_renderPlanSummary'].forEach(n =>
         assert.ok(!/'--'|>--</.test(extractFunction(APP, n)), n));
     assert.ok(!/class="nt-metric-value">--</.test(HTML));
 });
