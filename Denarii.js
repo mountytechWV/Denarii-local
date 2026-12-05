@@ -4566,8 +4566,8 @@
 
         function _applyMetrics(prefix, m) {
             // Sign before the $ ("-$1.00"), as in the trades table.
-            const $v = (v) => v != null ? (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2) : '--';
-            const Rv = (v) => v != null ? v.toFixed(2) + 'R' : '--';
+            const $v = (v) => v != null ? (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2) : '—';
+            const Rv = (v) => v != null ? v.toFixed(2) + 'R' : '—';
             const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
             set(prefix + 'initial-target', $v(m.initialTarget));
             set(prefix + 'trade-risk',     $v(m.tradeRisk));
@@ -4588,7 +4588,7 @@
         // Net / Gross / Fees P&L summary and fee-source badge. Moved from the
         // old Edit Trade page (Batch C2); Trade Reflection calls it with the
         // 'jnl-' prefix. Display only. A missing value (open trade, blank
-        // price or quantity, no fees) shows -- instead of $0.00.
+        // price or quantity, no fees) shows — instead of $0.00.
         function _updatePnlSummary(prefix, ep, xp, qty, side, comm, assetType, feeSource) {
             var mult = _contractMultiplier(assetType);
             var hasPnl = ep != null && xp != null && qty != null;
@@ -4598,7 +4598,7 @@
             var net = hasPnl ? gross - (comm || 0) : null;
 
             function _fmtPnl(v) {
-                if (v == null) return '--';
+                if (v == null) return '—';
                 // Same format as the trades table P&L column.
                 return (v > 0 ? '+' : v < 0 ? '-' : '') + '$' + Math.abs(v).toFixed(2);
             }
@@ -4614,7 +4614,7 @@
 
             if (netEl)   { netEl.textContent = _fmtPnl(net);     netEl.style.color = _pnlColor(net); }
             if (grossEl) { grossEl.textContent = _fmtPnl(gross); grossEl.style.color = _pnlColor(gross); }
-            if (feesEl)  { feesEl.textContent = comm > 0 ? '$' + comm.toFixed(2) : '--'; }
+            if (feesEl)  { feesEl.textContent = comm > 0 ? '$' + comm.toFixed(2) : '—'; }
             if (badgeEl) {
                 if (feeSource === 'estimated') {
                     badgeEl.textContent = 'est.';
@@ -4669,8 +4669,12 @@
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('input', _recalcNewMetrics);
             });
-            const typeEl = document.getElementById('trade-type');
-            if (typeEl) typeEl.addEventListener('change', _recalcNewMetrics);
+            // Side, Asset Type, Buy/Sell and Option Type refresh the metrics
+            // and Planned Levels at once (after the inline Side sync runs).
+            ['trade-type', 'asset-type', 'option-action', 'option-type-input'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('change', _recalcNewMetrics);
+            });
         })();
 
         // ── End trade planning rows & live metrics ─────────────────────────────
@@ -6060,7 +6064,7 @@
             }
             var el = document.getElementById('metric-pct-gain');
             if (!el) return;
-            el.textContent = g ? g.gain : '--';
+            el.textContent = g && g.gain !== '--' ? g.gain : '—';
             el.style.color = (g && g.gainColor) || 'var(--text-primary)';
         }
 

@@ -646,7 +646,7 @@
     function _jnlApplySideLock() {
         var side = document.getElementById('jnl-trade-type');
         var unlockBtn = document.getElementById('jnl-unlock-btn');
-        var unlocked = !!(unlockBtn && unlockBtn.disabled);
+        var unlocked = !!(unlockBtn && unlockBtn.dataset.unlocked === '1');
         var isOption = (document.getElementById('jnl-asset-type') || {}).value === 'option';
         if (side && !_jnlIsWebull(_jnlSelectedTrade())) side.disabled = isOption || !unlocked;
         _jnlUpdateOptionSideHint();
@@ -822,6 +822,20 @@
     function jnlRequestUnlock() {
         var trade = journalData.trades.find(function(t) { return t.id === window._jnlSelectedTradeId; });
         var isWebull = _jnlIsWebull(trade);
+        // Already unlocked: the button acts as Lock Fields. Edits stay as
+        // typed; dirty tracking and autosave are untouched.
+        if (_jnlUnlocked()) {
+            document.querySelectorAll('.jnl-locked-field').forEach(function(el) { el.disabled = true; });
+            var lockBtn = document.getElementById('jnl-unlock-btn');
+            if (lockBtn) { lockBtn.textContent = '🔒 Unlock Fields'; lockBtn.title = 'Execution fields are locked to protect the original trade record. Unlock to correct price, size, or timestamps.'; delete lockBtn.dataset.unlocked; }
+            _jnlApplySideLock();
+            var lockHint = document.getElementById('jnl-lock-hint');
+            if (lockHint) lockHint.style.display = '';
+            // Drop the "Use Multiple Fills" offer; rows mid-conversion stay
+            // on screen, just disabled.
+            if (_jnlCanConvertToFills(trade) && !_jnlFillsConverting) _jnlRenderFillsSection(trade);
+            return;
+        }
         // A Webull trade unlocks no core fields, so the P&L warning doesn't apply.
         if (!isWebull && !confirm(
             'Unlock execution fields for editing?\n\n' +
@@ -840,7 +854,7 @@
             });
         }
         var btn = document.getElementById('jnl-unlock-btn');
-        if (btn) { btn.textContent = '🔓 Unlocked'; btn.disabled = true; }
+        if (btn) { btn.textContent = '🔓 Lock Fields'; btn.title = 'Lock the execution fields again'; btn.dataset.unlocked = '1'; }
         _jnlApplySideLock();
         var hint = document.getElementById('jnl-lock-hint');
         if (hint) hint.style.display = 'none';
@@ -862,7 +876,9 @@
         // Re-lock all locked fields on each trade open
         document.querySelectorAll('.jnl-locked-field').forEach(function(el) { el.disabled = true; });
         var unlockBtn = document.getElementById('jnl-unlock-btn');
-        if (unlockBtn) { unlockBtn.textContent = '🔒 Unlock Fields'; unlockBtn.disabled = false; }
+        if (unlockBtn) { unlockBtn.textContent = '🔒 Unlock Fields'; unlockBtn.title = 'Execution fields are locked to protect the original trade record. Unlock to correct price, size, or timestamps.'; unlockBtn.disabled = false; delete unlockBtn.dataset.unlocked; }
+        var lockHint = document.getElementById('jnl-lock-hint');
+        if (lockHint) lockHint.style.display = '';
 
         // Update editor header
         const entryDate = new Date(trade.entryTime).toLocaleDateString();
@@ -1262,7 +1278,7 @@
             var t = (s && s.qty > 0 && !storedOpen)
                 ? _jnlFillTotals(s.qty, s.sumEntry, s.sumExit, gross ? s.pnl + s.fees : s.pnl, s.anyOpen, mult)
                 : null;
-            el.textContent = t ? t.gain : '--';
+            el.textContent = t && t.gain !== '--' ? t.gain : '—';
             el.style.color = (t && t.gainColor) || 'var(--text-primary)';
         };
         set('jnl-pnl-net-pct', false);
@@ -1446,7 +1462,7 @@
 
     function _jnlUnlocked() {
         var btn = document.getElementById('jnl-unlock-btn');
-        return !!btn && btn.disabled;
+        return !!btn && btn.dataset.unlocked === '1';
     }
 
     function _jnlRenderFillsEditor(container, trade) {

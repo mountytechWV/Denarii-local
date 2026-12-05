@@ -74,7 +74,7 @@ function newTrade(asset, action, side) {
 function reflection(trade, asset, action, side, unlocked) {
     const ids = {
         'jnl-asset-type': el(asset), 'jnl-option-action': el(action, { disabled: !unlocked }),
-        'jnl-trade-type': el(side, { disabled: true }), 'jnl-unlock-btn': el('', { disabled: !!unlocked }),
+        'jnl-trade-type': el(side, { disabled: true }), 'jnl-unlock-btn': el('', { dataset: unlocked ? { unlocked: '1' } : {} }),
         'jnl-option-side-hint': hintEl(),
     };
     const { fns, scope, calls } = load([SHARED, [JNL, ['_jnlIsWebull', '_jnlSelectedTrade',
@@ -166,8 +166,8 @@ test('Reflection: a locked mismatched trade shows the hint with "Unlock Fields t
 test('sync is wired only to the Buy/Sell and Asset Type change handlers', () => {
     assert.ok(HTML.includes('<select id="asset-type" onchange="ntSyncOptionSide()">'));
     assert.ok(HTML.includes('<select id="option-action" onchange="ntSyncOptionSide()">'));
-    assert.ok(HTML.includes('onchange="_jnlToggleOptionFields(); _jnlSyncOptionSide()"'));
-    assert.ok(HTML.includes('id="jnl-option-action" disabled class="jnl-locked-field" onchange="_jnlSyncOptionSide()"'));
+    assert.ok(HTML.includes('onchange="_jnlToggleOptionFields(); _jnlSyncOptionSide(); _jnlRecalcMetrics()"'));
+    assert.ok(HTML.includes('id="jnl-option-action" disabled class="jnl-locked-field" onchange="_jnlSyncOptionSide(); _jnlRecalcMetrics()"'));
     // Load paths never call the sync.
     assert.ok(!extractFunction(JNL, 'selectTradeForJournal').includes('_jnlSyncOptionSide'));
     assert.ok(!extractFunction(APP, '_ntApplyDraft').includes('ntSyncOptionSide'));
@@ -177,4 +177,58 @@ test('sync is wired only to the Buy/Sell and Asset Type change handlers', () => 
 test('Reflection save: Webull never writes Buy/Sell; a missing one is written only when changed', () => {
     assert.ok(JNL.includes("if (!_isWebull && (trade.optionAction || _optAct !== _jnlLoadedOptionAction)) {"));
     assert.ok(!JNL.includes("trade.optionAction = document.getElementById('jnl-option-action').value;"));
+});
+
+// ── Recalc on Asset Type / Option Type / Buy/Sell / Side change ──────────
+
+test('New Trade: changing Asset Type, Buy/Sell, Option Type or Side runs _recalcNewMetrics', () => {
+    const start = APP.search(/\(function \(\) \{\r?\n {12}addPlanRow\('plan-rows'\);/);
+    assert.ok(start > 0);
+    const block = APP.slice(start, APP.indexOf('})();', start) + 5);
+    const listeners = {};
+    const node = id => ({ addEventListener: (type, fn) => { (listeners[id + ':' + type] = listeners[id + ':' + type] || []).push(fn); } });
+    let recalc = 0;
+    new Function('document', 'addPlanRow', '_recalcNewMetrics', block)(
+        { getElementById: node }, () => {}, () => { recalc++; });
+    ['asset-type', 'option-action', 'option-type-input', 'trade-type'].forEach(id => {
+        const before = recalc;
+        (listeners[id + ':change'] || []).forEach(fn => fn());
+        assert.equal(recalc, before + 1, id);
+    });
+});
+
+test('Reflection: changing Asset Type, Buy/Sell, Option Type or Side runs _jnlRecalcMetrics', () => {
+    ['jnl-asset-type', 'jnl-option-action', 'jnl-option-type', 'jnl-trade-type'].forEach(id => {
+        const m = HTML.match(new RegExp('<select id="' + id + '"[^>]*onchange="([^"]*)"'));
+        assert.ok(m, id);
+        let recalc = 0;
+        const noop = () => {};
+        new Function('_jnlToggleOptionFields', '_jnlSyncOptionSide', '_jnlRecalcMetrics', m[1])(
+            noop, noop, () => { recalc++; });
+        assert.equal(recalc, 1, id);
+    });
+});
+
+test('Asset Type switch Stock -> Option refreshes the x100 metrics without another edit', () => {
+    // Local has no per-share / per-contract label yet; the option multiplier
+    // shows in Total $ Risk and Realized P&L.
+    const code = ['_contractMultiplier', '_computeTradeMetrics', '_applyMetrics'].map(n => extractFunction(APP, n)).join('\n');
+    const els = {};
+    const document = { getElementById: id => (els[id] = els[id] || { textContent: '', style: {} }) };
+    const { _computeTradeMetrics, _applyMetrics } = new Function('document', code + '\nreturn { _computeTradeMetrics, _applyMetrics };')(document);
+    const run = asset => _applyMetrics('metric-', _computeTradeMetrics(10, 11, 2, 'long', 0, [{ price: 12 }], [{ price: 9.5 }], asset));
+    run('stock');
+    assert.equal(els['metric-trade-risk'].textContent, '$0.50');
+    assert.equal(els['metric-total-risk'].textContent, '$1.00');
+    assert.equal(els['metric-realized-pnl'].textContent, '$2.00');
+    run('option');
+    assert.equal(els['metric-total-risk'].textContent, '$100.00');
+    assert.equal(els['metric-realized-pnl'].textContent, '$200.00');
+});
+
+test('Calculated Metrics use one empty placeholder (—)', () => {
+    // Planned Levels placeholders change with the Planned Levels redesign (later batch).
+    ['_applyMetrics', '_updatePnlSummary'].forEach(n =>
+        assert.ok(!/'--'|>--</.test(extractFunction(APP, n)), n));
+    assert.ok(!/class="nt-metric-value">--</.test(HTML));
 });

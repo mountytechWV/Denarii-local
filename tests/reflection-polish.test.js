@@ -331,21 +331,31 @@ const LOCKED = ['jnl-symbol', 'jnl-trade-type', 'jnl-asset-type', 'jnl-setup-x']
 function unlockHarness(trade, o) {
     o = o || {};
     const els = {};
-    const mk = id => (els[id] = els[id] || { id, disabled: true, textContent: '', style: {} });
+    const mk = id => (els[id] = els[id] || { id, disabled: true, textContent: '', title: '', style: {}, dataset: {} });
     const calls = { confirm: 0 };
     LOCKED.forEach(mk);
+    // The button itself starts enabled, as selectTradeForJournal leaves it.
+    Object.assign(mk('jnl-unlock-btn'), { disabled: false, textContent: '🔒 Unlock Fields' });
     const document = {
         getElementById: id => (id === 'jnl-fills-rows' && !o.fillRows ? null : mk(id)),
         querySelectorAll: sel => (sel === '.jnl-locked-field' ? LOCKED.map(mk) : []),
     };
-    const { fns } = sandbox([[JNL, ['jnlRequestUnlock', '_jnlIsWebull']]], Object.assign({}, JNL_CONSTS, {
+    const { fns } = sandbox([[JNL, ['jnlRequestUnlock', '_jnlIsWebull', '_jnlUnlocked']]], Object.assign({}, JNL_CONSTS, {
         document,
         window: { _jnlSelectedTradeId: trade.id },
         journalData: { trades: [trade] },
         confirm: () => { calls.confirm++; return o.confirm !== false; },
     }));
     fns.jnlRequestUnlock();
-    return { els, calls };
+    return { els, calls, fns };
+}
+
+// The button after Unlock: Lock Fields, still clickable, flagged unlocked.
+function assertLockFieldsButton(btn) {
+    assert.equal(btn.dataset.unlocked, '1');
+    assert.equal(btn.textContent, '🔓 Lock Fields');
+    assert.equal(btn.title, 'Lock the execution fields again');
+    assert.equal(btn.disabled, false);
 }
 
 test('Webull trade: Unlock skips the P&L confirm; Side, Asset Type and execution fields stay locked', () => {
@@ -353,7 +363,7 @@ test('Webull trade: Unlock skips the P&L confirm; Side, Asset Type and execution
     assert.equal(h.calls.confirm, 0);
     ['jnl-trade-type', 'jnl-asset-type'].concat(JNL_CONSTS._JNL_EXEC_IDS).forEach(id => assert.equal(h.els[id].disabled, true, id));
     assert.equal(h.els['jnl-symbol'].disabled, false);
-    assert.equal(h.els['jnl-unlock-btn'].disabled, true);
+    assertLockFieldsButton(h.els['jnl-unlock-btn']);
     assert.equal(h.els['jnl-lock-hint'].style.display, 'none');
 });
 
@@ -368,6 +378,38 @@ test('manual trade: Unlock still asks; Side and Asset Type unlock', () => {
     const h = unlockHarness({ id: 1, source: 'manual' });
     assert.equal(h.calls.confirm, 1);
     LOCKED.forEach(id => assert.equal(h.els[id].disabled, false, id));
+    assertLockFieldsButton(h.els['jnl-unlock-btn']);
+});
+
+test('Lock Fields toggles back: Unlock Fields -> Lock Fields -> Unlock Fields', () => {
+    const h = unlockHarness({ id: 1, source: 'manual' });
+    const btn = h.els['jnl-unlock-btn'];
+    assertLockFieldsButton(btn);
+    h.fns.jnlRequestUnlock();                               // Lock Fields: no confirm, everything locked
+    assert.equal(h.calls.confirm, 1);
+    LOCKED.forEach(id => assert.equal(h.els[id].disabled, true, id));
+    assert.equal('unlocked' in btn.dataset, false);
+    assert.equal(btn.textContent, '🔒 Unlock Fields');
+    assert.equal(btn.title, 'Execution fields are locked to protect the original trade record. Unlock to correct price, size, or timestamps.');
+    assert.equal(btn.disabled, false);
+    assert.equal(h.els['jnl-lock-hint'].style.display, '');
+    h.fns.jnlRequestUnlock();                               // Unlock again asks again
+    assert.equal(h.calls.confirm, 2);
+    LOCKED.forEach(id => assert.equal(h.els[id].disabled, false, id));
+    assertLockFieldsButton(btn);
+    assert.equal(h.els['jnl-lock-hint'].style.display, 'none');
+});
+
+test('Webull trade: Lock Fields re-locks, Unlock again keeps Side, Asset Type and execution fields locked', () => {
+    const h = unlockHarness({ id: 1, source: 'webull', externalId: 'wb-1' });
+    h.fns.jnlRequestUnlock();                               // Lock Fields
+    LOCKED.forEach(id => assert.equal(h.els[id].disabled, true, id));
+    JNL_CONSTS._JNL_EXEC_IDS.forEach(id => assert.equal(h.els[id].disabled, true, id));
+    h.fns.jnlRequestUnlock();                               // Unlock again
+    assert.equal(h.calls.confirm, 0);
+    ['jnl-trade-type', 'jnl-asset-type'].concat(JNL_CONSTS._JNL_EXEC_IDS).forEach(id => assert.equal(h.els[id].disabled, true, id));
+    assert.equal(h.els['jnl-symbol'].disabled, false);
+    assertLockFieldsButton(h.els['jnl-unlock-btn']);
 });
 
 test('manual trade with fill rows: totals stay locked, Side and Asset Type unlock', () => {
@@ -382,6 +424,8 @@ test('manual trade: Cancel on the confirm unlocks nothing', () => {
     const h = unlockHarness({ id: 1, source: 'manual' }, { confirm: false });
     assert.equal(h.calls.confirm, 1);
     LOCKED.forEach(id => assert.equal(h.els[id].disabled, true, id));
+    assert.equal('unlocked' in h.els['jnl-unlock-btn'].dataset, false);
+    assert.equal(h.els['jnl-unlock-btn'].textContent, '🔒 Unlock Fields');
 });
 
 // ── 6. Broker card "Updated" from the last Webull sync ──────────────────────
@@ -500,7 +544,7 @@ test('Reflection metric cards: negatives show "-$1.00"; positives unchanged', ()
     assert.equal(t('realized-r'), '-1.00R');
     assert.equal(document.els['jnl-metric-realized-pnl'].style.color, 'var(--danger)');
     fns._applyMetrics('jnl-metric-', {});
-    assert.equal(t('realized-pnl'), '--');
+    assert.equal(t('realized-pnl'), '—');
 });
 
 test('Reflection Net / Gross match the trades table format', () => {

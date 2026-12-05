@@ -1189,18 +1189,19 @@ main.workspace > .workspace-topbar::before {
     line-height: var(--ds-leading-normal);
 }
 
-/* Field grid: 4 columns, 2 below 1280px (date-time fields need ~190px),
+/* Field grid: 5 columns (Entry / Exit Time wider for the date-time value
+   and calendar icon; a 1280px window is a ~1264px viewport), 2 below 1250px,
    1 at 900px and below (Denarii.css). */
 :is(#trade-form, #journal-editor-form) .form-grid {
     gap: var(--ds-space-4);
     margin-bottom: var(--ds-space-4);
 }
 :is(#trade-form, #journal-editor-form) .form-grid > .form-group { min-width: 0; margin-bottom: 0; }
-@media (min-width: 1280px) {
-    :is(#trade-form, #journal-editor-form) .tf-4col-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+@media (min-width: 1250px) {
+    :is(#trade-form, #journal-editor-form) .tf-5col-grid { grid-template-columns: 1fr 1fr 1.5fr 1.5fr 1fr !important; }
 }
-@media (min-width: 900.02px) and (max-width: 1279.98px) {
-    :is(#trade-form, #journal-editor-form) .tf-4col-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+@media (min-width: 900.02px) and (max-width: 1249.98px) {
+    :is(#trade-form, #journal-editor-form) .tf-5col-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 
 /* ── Execution fills table (markup from _ntEnsureFillsSection / ntAddFillRow) ── */

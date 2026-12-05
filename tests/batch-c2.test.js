@@ -137,9 +137,9 @@ test('index.html: Net / Gross / Fees sit in Calculated Metrics after Realized P&
     ids.forEach(id => assert.ok(added.includes('id="' + id + '"'), id));
     assert.ok(!/<input|<select|<textarea|<button/.test(added));
     // Same label / value styling as the other metrics (now the shared metric classes).
-    assert.equal((added.match(/class="nt-metric-value">--<\/div>/g) || []).length, 6);
+    assert.equal((added.match(/class="nt-metric-value">—<\/div>/g) || []).length, 6);
     ['jnl-pnl-net', 'jnl-pnl-net-pct', 'jnl-pnl-gross', 'jnl-pnl-gross-pct', 'jnl-pnl-fees']
-        .forEach(id => assert.match(added, new RegExp('<div class="nt-metric"><div class="nt-metric-label">[^<]*(<span[^>]*></span>)?</div><div id="' + id + '" class="nt-metric-value">--</div></div>'), id));
+        .forEach(id => assert.match(added, new RegExp('<div class="nt-metric"><div class="nt-metric-label">[^<]*(<span[^>]*></span>)?</div><div id="' + id + '" class="nt-metric-value">—</div></div>'), id));
     assert.match(CSS, /:is\(#trade-form, #journal-editor-form\) \.nt-metric-value \{[^}]*font-weight:[^}]*color: var\(--text-primary\);/);
     // Same card as the other metrics.
     const card = HTML.lastIndexOf('Calculated Metrics', i);
@@ -201,27 +201,27 @@ test('P&L summary: short option uses 100x and shows the "est." badge', () => {
 test('P&L summary: open trade hides Net and Gross, even with an unsaved exit price; fees and "manual" still show', () => {
     const t = closed({ exitPrice: null, exitTime: null, pnl: null, commissionFees: 1, feeSource: 'manual' });
     const h = pnlHarness(t, Object.assign(formOf(t), { 'jnl-exit-price': '12' }));
-    assert.equal(h.text('jnl-pnl-net'), '--');
-    assert.equal(h.text('jnl-pnl-gross'), '--');
+    assert.equal(h.text('jnl-pnl-net'), '—');
+    assert.equal(h.text('jnl-pnl-gross'), '—');
     assert.equal(h.els['jnl-pnl-net'].style.color, 'var(--text-primary)');
     assert.equal(h.text('jnl-pnl-fees'), '$1.00');
     assert.equal(h.text('jnl-fee-source-badge'), 'manual');
     assert.deepEqual(h.trade, h.before);
 });
 
-test('P&L summary: missing values show -- instead of $0.00', () => {
+test('P&L summary: missing values show — instead of $0.00', () => {
     // No fees: Fees and its badge are hidden; Net equals Gross.
     const noFee = closed({ commissionFees: null, feeSource: 'actual' });
     const a = pnlHarness(noFee, formOf(noFee));
-    assert.equal(a.text('jnl-pnl-fees'), '--');
+    assert.equal(a.text('jnl-pnl-fees'), '—');
     assert.equal(a.els['jnl-fee-source-badge'].style.display, 'none');
     assert.equal(a.text('jnl-pnl-net'), '+$10.00');
     // Blank quantity or entry price: no P&L at all.
     const b = pnlHarness(closed(), Object.assign(formOf(closed()), { 'jnl-quantity': '' }));
-    assert.equal(b.text('jnl-pnl-net'), '--');
-    assert.equal(b.text('jnl-pnl-gross'), '--');
+    assert.equal(b.text('jnl-pnl-net'), '—');
+    assert.equal(b.text('jnl-pnl-gross'), '—');
     const c = pnlHarness(closed(), Object.assign(formOf(closed()), { 'jnl-entry-price': '' }));
-    assert.equal(c.text('jnl-pnl-gross'), '--');
+    assert.equal(c.text('jnl-pnl-gross'), '—');
     // No feeSource: no badge.
     const d = pnlHarness(closed(), formOf(closed()));
     assert.equal(d.text('jnl-fee-source-badge'), '');

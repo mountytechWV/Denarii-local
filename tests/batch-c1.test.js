@@ -73,7 +73,7 @@ function makeDocument(opts) {
         id, value: '', style: {}, dataset: {}, textContent: '', innerHTML: '', disabled: false,
         className: '', listeners: {}, parentNode: null,
         addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
-        querySelector: () => null, querySelectorAll: () => [], focus() {}, click() {}, remove() {},
+        querySelector: () => null, querySelectorAll: () => [], focus() {}, click() {}, remove() { this.removed = true; },
         closest: () => null,
     });
     return {
@@ -556,7 +556,8 @@ function convHarness(trade, o) {
     const h = harness([trade], o);
     h.drawn = [];
     h.g._jnlRenderFillsEditor = (c, t) => { h.drawn.push(clone(t)); c.innerHTML = '<div id="jnl-fills-rows"></div>'; };
-    h.unlock = () => { h.$('jnl-unlock-btn').disabled = true; };
+    // Unlocked = the button carries data-unlocked="1" (it stays clickable as Lock Fields).
+    h.unlock = () => { h.$('jnl-unlock-btn').dataset.unlocked = '1'; };
     h.section = () => h.$('jnl-fills-section').innerHTML;
     return h;
 }
@@ -569,6 +570,9 @@ test('convert: a closed manual trade without fills shows "Use Multiple Fills" on
     assert.ok(h.section().includes('jnlUseMultipleFills()'));
     assert.ok(h.section().includes('Use Multiple Fills'));
     assert.equal(h.drawn.length, 0);
+    h.$('jnl-fills-section').removed = false;               // shown after Unlock
+    h.fns.jnlRequestUnlock();                               // Lock Fields drops the offer again
+    assert.equal(h.$('jnl-fills-section').removed, true);
 });
 
 test('convert: no button for Webull, open or already-filled trades', () => {
