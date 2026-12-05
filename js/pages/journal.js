@@ -4,6 +4,7 @@
 //   journalData, escapeHtml, saveToIndexedDB, updateDashboard,
 //   _computeTradeMetrics, _applyMetrics, _sfId,
 //   _getRowData, _rehydrateRows, addTargetRow, addStopRow,
+//   _getPlanStops, _rehydratePlanRows, _renderPlanSummary,
 //   renderNoteTemplateChips
 
 (function () {
@@ -107,8 +108,8 @@
                 core:       core,
                 targets:    (typeof _getRowData === 'function')
                     ? _getRowData('jnl-plan-rows', 'target-price', 'target-qty') : [],
-                stops:      (typeof _getRowData === 'function')
-                    ? _getRowData('jnl-plan-rows', 'stop-price', 'stop-qty') : []
+                stops:      (typeof _getPlanStops === 'function')
+                    ? _getPlanStops('jnl-plan-rows') : []
             };
             Autosave.save(_jnlDraftKey(tradeId), snap);
         } catch (e) { /* DOM read errors — ignore */ }
@@ -369,14 +370,15 @@
             }
         }
 
-        // Targets and stops share the Planned Levels rows. If that container
-        // is missing, keep the stored levels and plan metrics rather than
-        // saving empty ones.
+        // Planned Levels: targets from the target rows; the Stop Loss field
+        // sets the first stop's price (its qty and older stops are kept).
+        // If that container is missing, keep the stored levels and plan
+        // metrics rather than saving empty ones.
         var _planRowsPresent = !!document.getElementById('jnl-plan-rows');
         var profitTargets, stopLosses;
         if (_planRowsPresent) {
             profitTargets = _getRowData('jnl-plan-rows', 'target-price', 'target-qty');
-            stopLosses    = _getRowData('jnl-plan-rows', 'stop-price',   'stop-qty');
+            stopLosses    = _getPlanStops('jnl-plan-rows');
             trade.profitTargets = profitTargets;
             trade.stopLosses    = stopLosses;
         } else {
@@ -1943,7 +1945,7 @@
             (document.getElementById('jnl-trade-type') || {}).value || 'long',
             _sfId('jnl-commission-fees') || 0,
             _getRowData('jnl-plan-rows', 'target-price', 'target-qty'),
-            _getRowData('jnl-plan-rows', 'stop-price',   'stop-qty'),
+            _getPlanStops('jnl-plan-rows'),
             (document.getElementById('jnl-asset-type') || {}).value || 'stock'
         );
         // A trade still open in storage has no realized metrics yet; an
@@ -1954,6 +1956,7 @@
             m = Object.assign({}, m, { netPnl: null, realizedRMultiple: null, runup: null, drawdown: null });
         }
         _applyMetrics('jnl-metric-', m);
+        if (typeof _renderPlanSummary === 'function') _renderPlanSummary('jnl-plan-rows', m);
         // Net / Gross / Fees summary (display only). Same open-trade rule:
         // no P&L until the trade is closed and saved.
         _updatePnlSummary('jnl-',

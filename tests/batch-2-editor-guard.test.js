@@ -482,7 +482,7 @@ async function openTrade(notes) {
         _jnlLoadDraft: () => null, _jnlSaveDraft: () => {}, _jnlClearDraft: id => log.push('clear:' + id),
         _jnlGetNotes: () => document.getElementById('jnl-notes').innerHTML,
         _jnlSetNotes: html => { document.getElementById('jnl-notes').innerHTML = html; },
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [],
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [],
         _contractMultiplier: () => 1, _computeTradeMetrics: () => ({}),
         Autosave: { showStatus: (id, s) => statuses.push(s) },
         _isCloudPrimarySave: () => true,

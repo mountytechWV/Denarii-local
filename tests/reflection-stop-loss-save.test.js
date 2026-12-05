@@ -31,7 +31,7 @@ test('journal.js no longer references the removed target / stop containers', () 
 
 test('Reflection save reads targets and stops from jnl-plan-rows', () => {
     assert.match(commit, /_getRowData\('jnl-plan-rows',\s*'target-price',\s*'target-qty'\)/);
-    assert.match(commit, /_getRowData\('jnl-plan-rows',\s*'stop-price',\s*'stop-qty'\)/);
+    assert.match(commit, /_getPlanStops\('jnl-plan-rows'\)/);
 });
 
 test('missing jnl-plan-rows keeps stored levels and plan metrics', () => {
@@ -58,5 +58,5 @@ test('Planned Levels edits mark the trade dirty and autosave', () => {
 });
 
 test('Reflection recalc reads stops from jnl-plan-rows', () => {
-    assert.match(recalc, /_getRowData\('jnl-plan-rows',\s*'stop-price',\s*'stop-qty'\)/);
+    assert.match(recalc, /_getPlanStops\('jnl-plan-rows'\)/);
 });

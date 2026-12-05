@@ -182,13 +182,13 @@ test('Reflection save: Webull never writes Buy/Sell; a missing one is written on
 // ── Recalc on Asset Type / Option Type / Buy/Sell / Side change ──────────
 
 test('New Trade: changing Asset Type, Buy/Sell, Option Type or Side runs _recalcNewMetrics', () => {
-    const start = APP.search(/\(function \(\) \{\r?\n {12}addPlanRow\('plan-rows'\);/);
+    const start = APP.search(/\(function \(\) \{\r?\n {12}_rehydratePlanRows\('plan-rows'\);/);
     assert.ok(start > 0);
     const block = APP.slice(start, APP.indexOf('})();', start) + 5);
     const listeners = {};
     const node = id => ({ addEventListener: (type, fn) => { (listeners[id + ':' + type] = listeners[id + ':' + type] || []).push(fn); } });
     let recalc = 0;
-    new Function('document', 'addPlanRow', '_recalcNewMetrics', block)(
+    new Function('document', '_rehydratePlanRows', '_recalcNewMetrics', block)(
         { getElementById: node }, () => {}, () => { recalc++; });
     ['asset-type', 'option-action', 'option-type-input', 'trade-type'].forEach(id => {
         const before = recalc;

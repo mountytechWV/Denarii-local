@@ -96,7 +96,7 @@ function open(draft) {
         _JNL_STATUS_ID: 'jnl-autosave-status', _jnlSelectedStrategy: null,
         _jnlLoadDraft: () => draft, _jnlSaveDraft: () => {}, _jnlClearDraft: () => {},
         _jnlGetNotes: () => '', _jnlSetNotes: () => {},
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         _jnlLoadStrategyRules: name => { loaded.push(name); },
         _jnlMarkRuleAnswered: cb => { if (cb) marked.push(cb.id); },
         _jnlUpdateRuleScore: () => {},

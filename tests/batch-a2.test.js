@@ -328,7 +328,7 @@ function jnlHarness(trades, openId, metrics) {
         _jnlLoadDraft: () => null, _jnlSaveDraft: () => {}, _jnlClearDraft: () => {},
         _jnlGetNotes: () => document.getElementById('jnl-notes').innerHTML,
         _jnlSetNotes: html => { document.getElementById('jnl-notes').innerHTML = html; },
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [],
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [],
         _contractMultiplier: a => (a === 'option' ? 100 : 1),
         _computeTradeMetrics: () => Object.assign({}, metrics || {}),
         _applyMetrics: (prefix, m) => applied.push(m),

@@ -857,7 +857,7 @@ function ntBuildHarness(exitPrice) {
         'entry-time': el({ value: '2026-10-27T10:00' }), 'exit-time': el({ value: '2026-10-27T11:00' }), 'asset-type': el({ value: 'stock' }),
     };
     return sandbox([[SRC.app, ['_ntBuildTrade', '_roundTradeForSave', '_contractMultiplier']]], {
-        WebullSync, document: fakeDocument(els), _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        WebullSync, document: fakeDocument(els), _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         selectedStrategyForTrade: null, _ntFillsEnabled: false, _ntGetTagsFromRows: () => [], _ntGetNotes: () => '',
         finalizeTradeSummary: t => t,
     }).fns;
@@ -887,7 +887,7 @@ function jnlRoundHarness(trade, els) {
         journalData: { trades: [trade] },
         window: { _jnlSelectedTradeId: trade.id, scrollTo() {} },
         _JNL_STATUS_ID: 'jnl-autosave-status', _JNL_PNL_IDS: [], _jnlChanged: () => false,
-        _jnlGetNotes: () => '', _jnlGetTagsFromRows: () => [], _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        _jnlGetNotes: () => '', _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         _jnlSelectedStrategy: null,
         document: fakeDocument(Object.assign({ 'jnl-trade-type': el({ value: 'long' }), 'jnl-asset-type': el({ value: 'stock' }),
             'jnl-symbol': el({ value: trade.symbol }) }, els)),

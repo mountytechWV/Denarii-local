@@ -88,7 +88,7 @@ function jnlHarness(trade) {
         _jnlLoadDraft: () => null, _jnlSaveDraft: () => {}, _jnlClearDraft: () => {},
         _jnlGetNotes: () => document.getElementById('jnl-notes').innerHTML,
         _jnlSetNotes: html => { document.getElementById('jnl-notes').innerHTML = html; },
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [],
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [],
         _contractMultiplier: a => (a === 'option' ? 100 : 1),
         _computeTradeMetrics: () => ({}),
         Autosave: { showStatus() {} },
@@ -289,7 +289,7 @@ function ntHarness(fields) {
     const { fns } = sandbox(APP, ['_ntBuildTrade', '_contractMultiplier', '_roundTradeForSave'], {
         WebullSync: undefined,
         document, _ntFillsEnabled: false, selectedStrategyForTrade: null, followedRules: [],
-        _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         _ntGetTagsFromRows: () => [], _ntGetNotes: () => '', finalizeTradeSummary: t => t,
     });
     return fns;

@@ -635,7 +635,7 @@ function reopenHarness(trade, draft) {
         _JNL_STATUS_ID: 'jnl-autosave-status', _jnlSelectedStrategy: null,
         _jnlLoadDraft: () => draft || null, _jnlSaveDraft: () => {}, _jnlClearDraft: () => {},
         _jnlGetNotes: () => notes, _jnlSetNotes: html => { notes = html; },
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         Autosave: { showStatus() {} }, _isCloudPrimarySave: () => true,
         _saveTradeToSupabase: async t => { saves.push(clone(t)); return { success: true }; },
         _restoreTradeInPlace: () => {}, _triggerCloudDashRefresh: () => {},

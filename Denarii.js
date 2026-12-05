@@ -3925,51 +3925,73 @@
 
         // ── Trade planning rows & live metrics ────────────────────────────────
 
-        // ── Combined planned-level rows (target + stop in one row) ────
-        function _makeCombinedPlanRow(targetPrice, targetQty, stopPrice, stopQty, recalcFn) {
+        // ── Planned Levels: one Stop Loss field + target rows (T1, T2, ...) ────
+        // New Trade (#plan-rows) and Trade Reflection (#jnl-plan-rows) share
+        // this builder. The trade's saved stopLosses stay on the container
+        // (_planOrigStops) so a save keeps the stop qty and any older stops.
+        function _planSection(containerId) {
+            var c = document.getElementById(containerId);
+            if (!c) return null;
+            if (!c.querySelector('.plan-target-rows')) {
+                c.classList.add('plan-levels');
+                c.innerHTML =
+                    '<div class="plan-stop-line">' +
+                    '<label class="plan-stop-label" for="' + containerId + '-stop">Stop Loss</label>' +
+                    '<input type="number" class="plan-stop-price" id="' + containerId + '-stop" placeholder="Stop" step="0.01">' +
+                    '<span class="plan-stop-risk">Risk: --</span>' +
+                    '</div>' +
+                    '<div class="plan-stops-note" style="display:none;"></div>' +
+                    '<div class="plan-target-head"><span>Target</span><span>Price</span><span>Qty</span><span>R</span><span></span></div>' +
+                    '<div class="plan-target-rows"></div>' +
+                    '<button type="button" class="btn btn-small plan-add-target" onclick="addPlanRow(\'' + containerId + '\')">+ Add target</button>' +
+                    '<div class="plan-summary"><span class="plan-summary-label">Planned R:</span> <span class="plan-summary-value">--</span></div>' +
+                    '<div class="plan-qty-hint" style="display:none;">Add Qty to each target for a blended R.</div>';
+                c.querySelector('.plan-stop-price').addEventListener('input', function () { _getRecalcFn(c)(); });
+            }
+            return c;
+        }
+
+        function _makePlanTargetRow(targetPrice, targetQty, recalcFn) {
             var div = document.createElement('div');
             div.className = 'plan-row';
-            div.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px;';
             div.innerHTML =
-                '<span style="font-size:11px;color:var(--text-secondary);flex-shrink:0;width:32px;">TP</span>' +
-                '<input type="number" class="target-price" placeholder="Target" step="0.01" style="width:150px;flex:0 1 150px;min-width:0;">' +
-                '<input type="number" class="target-qty" placeholder="Qty" step="1" min="0" style="width:80px;flex:0 1 80px;min-width:0;">' +
-                '<span style="font-size:11px;color:var(--text-secondary);flex-shrink:0;width:24px;text-align:center;">SL</span>' +
-                '<input type="number" class="stop-price" placeholder="Stop" step="0.01" style="width:150px;flex:0 1 150px;min-width:0;">' +
-                '<input type="number" class="stop-qty" placeholder="Qty" step="1" min="0" style="width:80px;flex:0 1 80px;min-width:0;">' +
-                '<span style="font-size:11px;color:var(--text-secondary);flex:0 0 auto;">R/R</span>' +
-                '<span class="plan-rr" style="font-size:11px;font-weight:600;color:var(--text-secondary);flex:0 0 40px;text-align:right;">--</span>' +
-                '<button type="button" class="btn btn-small plan-remove-btn" onclick="removePlanRow(this)" ' +
-                'style="background:var(--danger);color:var(--on-danger);padding:2px 9px;flex-shrink:0;font-size:15px;line-height:1.3;">\u00d7</button>';
+                '<span class="plan-row-label"></span>' +
+                '<input type="number" class="target-price" placeholder="Price" step="0.01" aria-label="Target price">' +
+                '<input type="number" class="target-qty" placeholder="Qty" step="1" min="0" aria-label="Target qty">' +
+                '<span class="plan-rr">--</span>' +
+                '<button type="button" class="btn btn-small plan-remove-btn" onclick="removePlanRow(this)" aria-label="Remove target" ' +
+                'style="background:var(--danger);color:var(--on-danger);">×</button>';
             if (targetPrice != null && targetPrice !== '') div.querySelector('.target-price').value = targetPrice;
             if (targetQty   != null && targetQty   !== '') div.querySelector('.target-qty').value   = targetQty;
-            if (stopPrice   != null && stopPrice   !== '') div.querySelector('.stop-price').value   = stopPrice;
-            if (stopQty     != null && stopQty     !== '') div.querySelector('.stop-qty').value     = stopQty;
-            // Hook up recalc + per-row R/R update
-            var _updateRowRR = function () {
-                _recalcPlanRowRR(div);
-                if (recalcFn) recalcFn();
-            };
             div.querySelectorAll('input').forEach(function (inp) {
-                inp.addEventListener('input', _updateRowRR);
+                inp.addEventListener('input', function () {
+                    _recalcPlanRowRR(div);
+                    if (recalcFn) recalcFn();
+                });
             });
-            _recalcPlanRowRR(div);
             return div;
         }
 
-        // Compute and display R/R for a single plan row
+        // Entry, side and asset type of the form that holds a Planned Levels element.
+        function _planContext(el) {
+            var p = el.closest('#jnl-plan-rows') ? 'jnl-' : '';
+            return {
+                entry: _sfId(p + 'entry-price'),
+                side: (document.getElementById(p + 'trade-type') || {}).value || 'long',
+                assetType: (document.getElementById(p + 'asset-type') || {}).value || 'stock'
+            };
+        }
+
+        // Compute and display R for one target row, against the single stop.
         function _recalcPlanRowRR(rowEl) {
             var rrSpan = rowEl.querySelector('.plan-rr');
             if (!rrSpan) return;
-            var tp = parseFloat((rowEl.querySelector('.target-price') || {}).value);
-            var sl = parseFloat((rowEl.querySelector('.stop-price') || {}).value);
-            // Read entry price and side from the form context
-            var card = rowEl.closest('.card') || rowEl.closest('.tab-content');
-            var entryEl = card ? (card.querySelector('#entry-price') || card.querySelector('#jnl-entry-price')) : null;
-            var sideEl = card ? (card.querySelector('#trade-type') || card.querySelector('#jnl-trade-type')) : null;
-            var entry = entryEl ? parseFloat(entryEl.value) : NaN;
-            var side = sideEl ? sideEl.value : 'long';
-            if (isNaN(tp) || isNaN(sl) || isNaN(entry)) { rrSpan.textContent = '--'; rrSpan.style.color = 'var(--text-secondary)'; return; }
+            var c = rowEl.closest('.plan-levels');
+            var tp = _sf(rowEl.querySelector('.target-price'));
+            var sl = c ? _sf(c.querySelector('.plan-stop-price')) : null;
+            var ctx = _planContext(rowEl);
+            var entry = ctx.entry, side = ctx.side;
+            if (tp == null || sl == null || entry == null) { rrSpan.textContent = '--'; rrSpan.style.color = 'var(--text-secondary)'; return; }
             var risk = side === 'long' ? entry - sl : sl - entry;
             var reward = side === 'long' ? tp - entry : entry - tp;
             if (risk <= 0) { rrSpan.textContent = '--'; rrSpan.style.color = 'var(--text-secondary)'; return; }
@@ -3978,20 +4000,65 @@
             rrSpan.style.color = rr >= 1 ? 'var(--success)' : 'var(--warning)';
         }
 
-        // Recalculate R/R on all plan rows in a container
+        // Recalculate R on all target rows and the stop's Risk per share / contract.
         function _recalcAllPlanRowRR(containerId) {
             var c = document.getElementById(containerId);
             if (!c) return;
             c.querySelectorAll('.plan-row').forEach(_recalcPlanRowRR);
+            var riskEl = c.querySelector('.plan-stop-risk');
+            if (!riskEl) return;
+            var ctx = _planContext(c);
+            var sl = _sf(c.querySelector('.plan-stop-price'));
+            var risk = (ctx.entry != null && sl != null) ? (ctx.side === 'long' ? ctx.entry - sl : sl - ctx.entry) : null;
+            riskEl.textContent = (risk != null && risk > 0)
+                ? 'Risk: $' + (risk * _contractMultiplier(ctx.assetType)).toFixed(2) + (ctx.assetType === 'option' ? ' / contract' : ' / share')
+                : 'Risk: --';
         }
 
-        function _syncRemoveBtns(container) {
-            if (!container) return;
-            const rows = container.querySelectorAll('.plan-row');
-            rows.forEach(r => {
+        // Row R, Risk, and the Planned R line under the targets.
+        function _renderPlanSummary(containerId, m) {
+            var c = document.getElementById(containerId);
+            if (!c) return;
+            _recalcAllPlanRowRR(containerId);
+            var label = c.querySelector('.plan-summary-label');
+            var val = c.querySelector('.plan-summary-value');
+            var hint = c.querySelector('.plan-qty-hint');
+            if (label) label.textContent = m && m.plannedRBlended ? 'Planned R (blended):' : 'Planned R:';
+            if (val) val.textContent = m && m.plannedRMultiple != null ? m.plannedRMultiple.toFixed(2) + 'R' : '--';
+            if (hint) hint.style.display = m && m.plannedRNeedsQty ? '' : 'none';
+        }
+
+        // Older trades can hold more than one stop; only the first is used.
+        // The note lists their prices so they stay visible (display only).
+        function _renderPlanStopsNote(c) {
+            var note = c.querySelector('.plan-stops-note');
+            if (!note) return;
+            var extra = (c._planOrigStops || []).slice(1).filter(function (s) { return s && s.price != null; });
+            var prices = extra.map(function (s) {
+                var n = Number(s.price);
+                return isFinite(n) ? '$' + n.toFixed(2) : String(s.price);
+            });
+            note.textContent = extra.length + ' more stop' + (extra.length === 1 ? '' : 's') +
+                ' saved from earlier: ' + prices.join(', ') + ' (not used in metrics)';
+            note.style.display = extra.length > 0 ? '' : 'none';
+        }
+
+        // Row labels T1, T2, ... and the remove (×) button only with 2+ rows.
+        function _syncPlanRows(c) {
+            if (!c) return;
+            const rows = c.querySelectorAll('.plan-row');
+            rows.forEach((r, i) => {
+                const label = r.querySelector('.plan-row-label');
+                if (label) label.textContent = 'T' + (i + 1);
                 const btn = r.querySelector('.plan-remove-btn');
                 if (btn) btn.style.visibility = rows.length > 1 ? 'visible' : 'hidden';
             });
+        }
+
+        // An added or removed target is an edit: Trade Reflection's delegated
+        // listener on #jnl-plan-rows marks the trade dirty and autosaves.
+        function _planEdited(c) {
+            c.dispatchEvent(new Event('input', { bubbles: true }));
         }
 
         function _getRecalcFn(el) {
@@ -4000,30 +4067,36 @@
             return _recalcNewMetrics;
         }
 
-        function addPlanRow(containerId, targetPrice, targetQty, stopPrice, stopQty) {
-            var c = document.getElementById(containerId);
+        function addPlanRow(containerId, targetPrice, targetQty) {
+            var c = _planSection(containerId);
             if (!c) return;
             var fn = _getRecalcFn(c);
-            c.appendChild(_makeCombinedPlanRow(targetPrice, targetQty, stopPrice, stopQty, fn));
-            _syncRemoveBtns(c);
+            c.querySelector('.plan-target-rows').appendChild(_makePlanTargetRow(targetPrice, targetQty, fn));
+            _syncPlanRows(c);
             fn();
+            _planEdited(c);
         }
 
         function removePlanRow(btn) {
             var row = btn.closest('.plan-row');
             if (!row) return;
-            var c = row.parentElement;
+            var c = row.closest('.plan-levels');
             row.remove();
-            _syncRemoveBtns(c);
+            if (!c) return;
+            _syncPlanRows(c);
             _getRecalcFn(c)();
+            _planEdited(c);
         }
 
         // Legacy wrappers — still called by old rehydrate paths
         function addTargetRow(containerId, price, qty) {
-            addPlanRow(containerId, price, qty, '', '');
+            addPlanRow(containerId, price, qty);
         }
-        function addStopRow(containerId, price, qty) {
-            addPlanRow(containerId, '', '', price, qty);
+        function addStopRow(containerId, price) {
+            var c = _planSection(containerId);
+            if (!c) return;
+            c.querySelector('.plan-stop-price').value = price != null ? price : '';
+            _getRecalcFn(c)();
         }
         function removeTargetRow(btn) { removePlanRow(btn); }
         function removeStopRow(btn) { removePlanRow(btn); }
@@ -4036,22 +4109,41 @@
             rows.forEach(d => addFn(containerId, d.price != null ? d.price : '', d.qty != null ? d.qty : ''));
         }
 
-        // Rehydrate combined plan rows from separate target/stop arrays
+        // Fill Planned Levels from a trade's (or draft's) targets and stops.
+        // The first stop fills the Stop Loss field; the whole stops array is
+        // kept in memory for _getPlanStops.
         function _rehydratePlanRows(containerId, targets, stops) {
-            var c = document.getElementById(containerId);
+            var c = _planSection(containerId);
             if (!c) return;
-            c.innerHTML = '';
-            var t = Array.isArray(targets) ? targets : [];
             var s = Array.isArray(stops) ? stops : [];
-            var len = Math.max(t.length, s.length, 1);
-            for (var i = 0; i < len; i++) {
-                var tp = t[i] || {}, sp = s[i] || {};
-                addPlanRow(containerId,
-                    tp.price != null ? tp.price : '',
-                    tp.qty != null ? tp.qty : '',
-                    sp.price != null ? sp.price : '',
-                    sp.qty != null ? sp.qty : '');
-            }
+            c._planOrigStops = s.map(function (x) { return (x && typeof x === 'object') ? Object.assign({}, x) : x; });
+            c.querySelector('.plan-stop-price').value = (s[0] && s[0].price != null) ? s[0].price : '';
+            var rowsEl = c.querySelector('.plan-target-rows');
+            rowsEl.innerHTML = '';
+            var fn = _getRecalcFn(c);
+            var t = (Array.isArray(targets) && targets.length > 0) ? targets : [{}];
+            t.forEach(function (tp) {
+                tp = tp || {};
+                rowsEl.appendChild(_makePlanTargetRow(tp.price != null ? tp.price : '', tp.qty != null ? tp.qty : '', fn));
+            });
+            _renderPlanStopsNote(c);
+            _syncPlanRows(c);
+            fn();
+        }
+
+        // Stops for metrics and saving: the Stop Loss field sets the first
+        // stop's price; its qty (and any other fields) and every later stop
+        // stay as saved.
+        function _getPlanStops(containerId) {
+            var c = document.getElementById(containerId);
+            if (!c) return [];
+            var orig = Array.isArray(c._planOrigStops) ? c._planOrigStops : [];
+            var first = (orig[0] && typeof orig[0] === 'object') ? orig[0] : {};
+            var stop = Object.assign({}, first, {
+                price: _sf(c.querySelector('.plan-stop-price')),
+                qty: first.qty != null ? first.qty : null
+            });
+            return [stop].concat(orig.slice(1));
         }
 
         function _getRowData(containerId, priceClass, qtyClass) {
@@ -4090,10 +4182,21 @@
                 if (r > 0) tradeRisk = r;
             }
 
-            let plannedRMultiple = null;
-            if (entry != null && initTarget != null && tradeRisk != null && tradeRisk > 0) {
-                const reward = side === 'long' ? initTarget - entry : entry - initTarget;
-                plannedRMultiple = reward / tradeRisk;
+            // Planned R: with 2+ priced targets that all have Qty > 0, each
+            // target's R weighted by its Qty; otherwise the first target's R.
+            let plannedRMultiple = null, plannedRBlended = false, plannedRNeedsQty = false;
+            if (entry != null && tradeRisk != null && tradeRisk > 0) {
+                const rOf = (p) => (side === 'long' ? p - entry : entry - p) / tradeRisk;
+                const priced = Array.isArray(targets) ? targets.filter(t => t && t.price != null) : [];
+                if (priced.length > 1 && priced.every(t => t.qty > 0)) {
+                    let sumRQ = 0, sumQ = 0;
+                    priced.forEach(t => { sumRQ += rOf(t.price) * t.qty; sumQ += t.qty; });
+                    plannedRMultiple = sumRQ / sumQ;
+                    plannedRBlended = true;
+                } else {
+                    if (initTarget != null) plannedRMultiple = rOf(initTarget);
+                    plannedRNeedsQty = priced.length > 1;
+                }
             }
 
             let netPnl = null;
@@ -4121,7 +4224,7 @@
                 totalPlannedRisk = tradeRisk * qty * mult;
             }
 
-            return { initialTarget: initTarget, tradeRisk, plannedRMultiple, realizedRMultiple, drawdown, runup, totalPlannedRisk, netPnl };
+            return { initialTarget: initTarget, tradeRisk, plannedRMultiple, plannedRBlended, plannedRNeedsQty, realizedRMultiple, drawdown, runup, totalPlannedRisk, netPnl };
         }
 
         // ──────────────────────────────────────────────────────────────────────
@@ -4640,12 +4743,12 @@
                 (document.getElementById('trade-type') || {}).value || 'long',
                 _sfId('commission-fees') || 0,
                 _getRowData('plan-rows', 'target-price', 'target-qty'),
-                _getRowData('plan-rows', 'stop-price',   'stop-qty'),
+                _getPlanStops('plan-rows'),
                 (document.getElementById('asset-type') || {}).value || 'stock'
             );
             _applyMetrics('metric-', _m);
             _ntUpdateMetricGain();
-            _recalcAllPlanRowRR('plan-rows');
+            _renderPlanSummary('plan-rows', _m);
         }
 
 
@@ -4655,16 +4758,16 @@
                 (document.getElementById('jnl-trade-type') || {}).value || 'long',
                 _sfId('jnl-commission-fees') || 0,
                 _getRowData('jnl-plan-rows', 'target-price', 'target-qty'),
-                _getRowData('jnl-plan-rows', 'stop-price',   'stop-qty'),
+                _getPlanStops('jnl-plan-rows'),
                 (document.getElementById('jnl-asset-type') || {}).value || 'stock'
             );
             _applyMetrics('jnl-metric-', _m);
-            _recalcAllPlanRowRR('jnl-plan-rows');
+            _renderPlanSummary('jnl-plan-rows', _m);
         }
 
         // Initialize planning rows and live listeners for the new trade form
         (function () {
-            addPlanRow('plan-rows');
+            _rehydratePlanRows('plan-rows');
             ['entry-price', 'exit-price', 'quantity', 'commission-fees'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('input', _recalcNewMetrics);
@@ -4724,7 +4827,7 @@
                 core: core,
                 rules: rules,
                 targets: _getRowData('plan-rows', 'target-price', 'target-qty'),
-                stops:   _getRowData('plan-rows', 'stop-price', 'stop-qty'),
+                stops:   _getPlanStops('plan-rows'),
                 createdTradeId: _ntCreatedTradeId,
                 createdTradeSaved: _ntCreatedSaved,
                 // Multi-fill mode persistence
@@ -4812,7 +4915,7 @@
             }
 
             var profitTargets = _getRowData('plan-rows', 'target-price', 'target-qty');
-            var stopLosses    = _getRowData('plan-rows', 'stop-price', 'stop-qty');
+            var stopLosses    = _getPlanStops('plan-rows');
             var tm = isOpen ? {} : _computeTradeMetrics(entryPrice, exitPrice, quantity, tradeType, commissionFees, profitTargets, stopLosses, assetType);
 
             // Skip strategy scoring for open trades — pnl is not yet known
@@ -5283,9 +5386,7 @@
         function _ntResetForm() {
             var form = document.getElementById('trade-form');
             if (form) form.reset();
-            var _planRows = document.getElementById('plan-rows');
-            if (_planRows) _planRows.innerHTML = '';
-            addPlanRow('plan-rows');
+            _rehydratePlanRows('plan-rows');
             _recalcNewMetrics();
             toggleOptionFields();
             selectedStrategyForTrade = null;
@@ -5368,7 +5469,8 @@
             form.dataset.ntAutosaveBound = '1';
             form.addEventListener('input', function(ev) {
                 var t = ev.target;
-                if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && t.tagName !== 'SELECT')) return;
+                // #plan-rows: an added or removed target (_planEdited) updates the draft too.
+                if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && t.tagName !== 'SELECT' && t.id !== 'plan-rows')) return;
                 _ntFormDirty = true;
                 _ntSaveDraft();
                 Autosave.showStatus('nt-autosave-status', 'unsaved');

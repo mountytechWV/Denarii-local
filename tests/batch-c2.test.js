@@ -159,7 +159,7 @@ function pnlHarness(trade, inputs) {
         document,
         journalData: { trades: [trade] },
         window: { _jnlSelectedTradeId: trade.id, _isOpenTrade: t => !t.exitTime || t.exitPrice == null },
-        _computeTradeMetrics: () => ({}), _applyMetrics: () => {}, _getRowData: () => [],
+        _computeTradeMetrics: () => ({}), _applyMetrics: () => {}, _getRowData: () => [], _getPlanStops: () => [],
     });
     const before = clone(trade);
     fns._jnlRecalcMetrics();

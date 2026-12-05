@@ -87,7 +87,7 @@ test('new trade: the built trade has no quickNotes, and the update merge keeps a
     const { fns } = sandbox(APP, ['_ntBuildTrade', '_contractMultiplier', '_roundTradeForSave'], {
         WebullSync: undefined,
         document, _ntFillsEnabled: false, selectedStrategyForTrade: null, followedRules: [],
-        _getRowData: () => [], _computeTradeMetrics: () => ({}),
+        _getRowData: () => [], _getPlanStops: () => [], _computeTradeMetrics: () => ({}),
         _ntGetTagsFromRows: () => [], _ntGetNotes: () => '', finalizeTradeSummary: t => t,
     });
     const existing = oldTrade();

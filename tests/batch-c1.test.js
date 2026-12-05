@@ -115,7 +115,7 @@ function harness(trades, o) {
         _jnlRowMarked: r => !!r.marked,
         _jnlRenderFillsEditor: (c) => { c.innerHTML = '<div id="jnl-fills-rows"></div>'; },
         _jnlGetNotes: () => document.getElementById('jnl-notes').innerHTML,
-        _jnlGetTagsFromRows: () => [], _getRowData: () => [],
+        _jnlGetTagsFromRows: () => [], _getRowData: () => [], _getPlanStops: () => [],
         _computeTradeMetrics: () => ({}),
         _jnlRenderEditorHeader: () => {}, _jnlShowOpenHint: () => {}, _jnlRecalcMetrics: () => {},
         _jnlClearDraft: () => {},
